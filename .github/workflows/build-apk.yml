@@ -33,6 +33,9 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          # Dikunci ke versi yang sama dengan proyek (Gradle 8.14, AGP 8.11).
+          # Flutter yang lebih baru butuh Gradle 9.
+          flutter-version: 3.38.x
           cache: true
 
       - name: Siapkan keystore (kalau secret tersedia)
