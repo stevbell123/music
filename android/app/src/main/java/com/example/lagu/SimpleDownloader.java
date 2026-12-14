@@ -1,0 +1,99 @@
+package com.example.lagu;
+
+import androidx.annotation.NonNull;
+
+import org.schabi.newpipe.extractor.downloader.Downloader;
+import org.schabi.newpipe.extractor.downloader.Request;
+import org.schabi.newpipe.extractor.downloader.Response;
+import org.schabi.newpipe.extractor.exceptions.ReCaptchaException;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.zip.GZIPInputStream;
+
+/**
+ * Downloader HTTP minimal untuk NewPipeExtractor, memakai HttpURLConnection
+ * bawaan Android sehingga tidak perlu library tambahan.
+ */
+final class SimpleDownloader extends Downloader {
+    private static final String USER_AGENT =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0";
+    private static final int TIMEOUT_MS = 20_000;
+
+    @Override
+    public Response execute(@NonNull Request request) throws IOException, ReCaptchaException {
+        final String url = request.url();
+        final HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+        try {
+            conn.setRequestMethod(request.httpMethod());
+            conn.setConnectTimeout(TIMEOUT_MS);
+            conn.setReadTimeout(TIMEOUT_MS);
+            conn.setInstanceFollowRedirects(true);
+
+            boolean hasUserAgent = false;
+            for (Map.Entry<String, List<String>> header : request.headers().entrySet()) {
+                if ("User-Agent".equalsIgnoreCase(header.getKey())) hasUserAgent = true;
+                conn.setRequestProperty(header.getKey(), join(header.getValue()));
+            }
+            if (!hasUserAgent) conn.setRequestProperty("User-Agent", USER_AGENT);
+
+            final byte[] data = request.dataToSend();
+            if (data != null) {
+                conn.setDoOutput(true);
+                try (OutputStream out = conn.getOutputStream()) {
+                    out.write(data);
+                }
+            }
+
+            final int code = conn.getResponseCode();
+            if (code == 429) {
+                throw new ReCaptchaException("Terlalu banyak request (429)", url);
+            }
+
+            InputStream in = code >= 400 ? conn.getErrorStream() : conn.getInputStream();
+            String body = "";
+            if (in != null) {
+                if ("gzip".equalsIgnoreCase(conn.getContentEncoding())) {
+                    in = new GZIPInputStream(in);
+                }
+                body = readAll(in);
+            }
+
+            final Map<String, List<String>> headers = new HashMap<>();
+            for (Map.Entry<String, List<String>> e : conn.getHeaderFields().entrySet()) {
+                if (e.getKey() != null) headers.put(e.getKey(), e.getValue());
+            }
+
+            return new Response(code, conn.getResponseMessage(), headers, body,
+                    conn.getURL().toString());
+        } finally {
+            conn.disconnect();
+        }
+    }
+
+    private static String join(List<String> values) {
+        final StringBuilder sb = new StringBuilder();
+        for (String v : values) {
+            if (sb.length() > 0) sb.append(", ");
+            sb.append(v);
+        }
+        return sb.toString();
+    }
+
+    private static String readAll(InputStream in) throws IOException {
+        try (InputStream input = in; ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            final byte[] buffer = new byte[16 * 1024];
+            int n;
+            while ((n = input.read(buffer)) != -1) out.write(buffer, 0, n);
+            return out.toString(StandardCharsets.UTF_8.name());
+        }
+    }
+}

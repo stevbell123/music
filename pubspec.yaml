@@ -19,6 +19,8 @@ dependencies:
   just_audio_background: ^0.0.1-beta.13
   shared_preferences: ^2.5.5
   palette_generator: ^0.3.3+7
+  package_info_plus: ^8.3.0
+  url_launcher: ^6.3.1
 
 
 

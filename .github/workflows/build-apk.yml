@@ -1,0 +1,85 @@
+name: Build APK
+
+# Setiap push: analyze + build APK.
+# Push ke main: sekaligus membuat GitHub Release v1.0.<nomor build>,
+# yang dicek oleh aplikasi untuk notifikasi update.
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      BUILD_NUMBER: ${{ github.run_number }}
+      BUILD_NAME: 1.0.${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Siapkan keystore (kalau secret tersedia)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            {
+              echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.jks"
+              echo "ANDROID_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+              echo "ANDROID_KEY_ALIAS=$KEY_ALIAS"
+              echo "ANDROID_KEY_PASSWORD=$KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
+            echo "Keystore release dipakai."
+          else
+            echo "::warning::Secret keystore belum diisi, APK ditandatangani dengan debug key (update di HP bisa gagal)."
+          fi
+
+      - run: flutter pub get
+
+      - name: flutter analyze
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      - name: Build APK
+        run: flutter build apk --release --build-name="$BUILD_NAME" --build-number="$BUILD_NUMBER"
+
+      - name: Rename APK
+        run: cp build/app/outputs/flutter-apk/app-release.apk "ArchiveMusic-$BUILD_NAME.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ArchiveMusic-${{ env.BUILD_NAME }}
+          path: ArchiveMusic-${{ env.BUILD_NAME }}.apk
+
+      - name: Buat GitHub Release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.BUILD_NAME }}
+          name: ArchiveMusic ${{ env.BUILD_NAME }}
+          body: |
+            Build otomatis dari commit ${{ github.sha }}.
+
+            ${{ github.event.head_commit.message }}
+          files: ArchiveMusic-${{ env.BUILD_NAME }}.apk
+          make_latest: true

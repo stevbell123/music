@@ -152,6 +152,13 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(fontSize: 16, color: Colors.white.withValues(alpha: 0.7))),
+                          if (_c.currentStreamInfo != null)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Text(_c.currentStreamInfo!,
+                                  style: TextStyle(
+                                      fontSize: 11, color: Colors.white.withValues(alpha: 0.45))),
+                            ),
                         ],
                       ),
                     ),

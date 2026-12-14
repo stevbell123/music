@@ -1,14 +1,15 @@
 import 'package:flutter/material.dart';
 
 import '../core/theme/app_theme.dart';
+import '../models/song.dart';
 import '../player/player_controller.dart';
 import '../services/library_storage.dart';
 import 'liked_songs_screen.dart';
 
 class LibraryScreen extends StatefulWidget {
   final PlayerController controller;
-  final ValueChanged<String> onPlay;
-  const LibraryScreen({super.key, required this.controller, required this.onPlay});
+  final ValueChanged<Song> onPlaySong;
+  const LibraryScreen({super.key, required this.controller, required this.onPlaySong});
 
   @override
   State<LibraryScreen> createState() => _LibraryScreenState();
@@ -193,7 +194,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
               context,
               MaterialPageRoute(
                 builder: (_) => LikedSongsScreen(
-                    controller: widget.controller, onPlay: widget.onPlay),
+                    controller: widget.controller, onPlaySong: widget.onPlaySong),
               ),
             ),
           ),

@@ -3,19 +3,22 @@
 Aplikasi streaming musik Flutter mirip Spotify tanpa iklan. Tujuan: **proyek portofolio** (tidak dirilis ke Play Store, tidak dikomersialkan). Komunikasi dengan pemilik repo: Bahasa Indonesia santai.
 
 ## Stack
-- Frontend: Flutter (`lib/main.dart`), `just_audio` + `just_audio_background`, `http`, `shared_preferences`, `palette_generator`.
-- Backend: Python FastAPI + yt-dlp di Hugging Face Spaces (`https://superstev-music.hf.space`). **Kode backend (`main.py`) belum ada di repo ini.**
-  - Endpoint yang dipakai app: `GET /search_and_play?query=` → `{status, title, artist, stream_url, headers}`; `GET /lyrics?query=` → `{status, lyrics}`.
-- Cover album: iTunes Search API. Lirik cadangan: LRCLIB, lyrics.ovh.
+- Flutter (UI + pemutar `just_audio`/`just_audio_background`) di `lib/`.
+- Sumber lagu: **NewPipeExtractor** (JitPack, versi di `android/app/build.gradle.kts`) dipanggil dari Java (`android/app/src/main/java/com/example/lagu/`: MainActivity, YoutubeBridge, SimpleDownloader) lewat `MethodChannel('archivemusic/youtube')` dengan method `search`, `stream`, `version`. Pencarian memakai filter YouTube Music `music_songs`.
+- Kode Android sengaja **Java**, bukan Kotlin: NewPipeExtractor membawa kotlin-stdlib 2.5 yang tidak bisa dibaca Kotlin compiler proyek ini.
+- Stream URL dari client VISIONOS butuh header `User-Agent` yang sama (dikirim dari bridge).
+- Lirik: LRCLIB, cadangan lyrics.ovh. Tidak ada backend/server lagi.
+- CI: `.github/workflows/build-apk.yml` build APK tiap push; push ke `main` membuat Release `v1.0.<run_number>`. Aplikasi cek update ke GitHub Releases (`lib/services/update_service.dart`). Keystore release dari secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
+- Lisensi repo GPL-3.0 (mengikuti NewPipeExtractor).
 
 ## Keputusan yang sudah disepakati
-- **Tidak ada API key di repo.** Hapus `apiKey` dari kode; `SERVER_URL` diambil via `--dart-define`. Proteksi dipindah ke server: rate limit per IP (mis. `slowapi`) + CORS. Key lama `stevendavid123` sudah publik di riwayat Git, jadi harus diganti/dimatikan di server.
-- Untuk portofolio: tambah disclaimer di README, demo lewat video/GIF, dan desain sumber audio **modular** supaya bisa ditambah sumber legal (Jamendo, Free Music Archive, Internet Archive).
+- Proyek portofolio, Android saja, tidak dirilis ke Play Store. Tanpa server dan tanpa API key.
+- Kalau YouTube berubah: naikkan versi NewPipeExtractor, push ke main, APK baru otomatis.
+- Kualitas audio: Tinggi (bitrate tertinggi, ±130 kbps) atau Hemat (terendah, ±50 kbps), disimpan di SharedPreferences.
 
 ## Status
-Langkah 1 sudah dikerjakan di branch `refactor/struktur-dan-bugfix` (struktur `lib/` baru, API key dihapus, bug di bawah sudah diperbaiki kecuali yang ditandai "belum"). Belum diverifikasi dengan `flutter analyze` / `flutter run`, jadi jalankan itu dulu.
-
-Struktur: `lib/config` (AppConfig, SERVER_URL & API_KEY opsional via --dart-define), `lib/models/song.dart`, `lib/services` (MusicApi, MetadataService, LibraryStorage), `lib/player/player_controller.dart` (ChangeNotifier: pemutar + favorit), `lib/screens`, `lib/widgets`. Favorit disimpan sebagai JSON Song di key `favorite_songs_v2`, dengan migrasi otomatis dari key lama `liked_songs`.
+- Langkah 1 (refactor) dan langkah 2 (sumber NewPipe + halaman hasil pencarian) sudah dikerjakan di branch `refactor/struktur-dan-bugfix` (PR #1).
+- Belum: playlist penuh, queue yang bisa dilihat, beranda dinamis, lirik sinkron, download offline.
 
 ## Masalah di kode lama (sebelum langkah 1)
 - Semua kode di satu file `lib/main.dart` (~930 baris). Folder `core/` ada di luar `lib/` sehingga tidak terpakai.
@@ -32,7 +35,7 @@ Struktur: `lib/config` (AppConfig, SERVER_URL & API_KEY opsional via --dart-defi
 
 ## Rencana kerja (urut)
 1. Refactor ke `lib/models`, `lib/services`, `lib/screens`, `lib/widgets`; pindahkan konfigurasi ke `--dart-define`; hapus API key; perbaiki bug di atas.
-2. Model `Song` lengkap (id, judul, artis, cover, sumber). Endpoint backend baru `/search` yang mengembalikan banyak hasil + endpoint stream terpisah; halaman hasil pencarian.
+2. ~~Sumber NewPipe + halaman hasil pencarian~~ (selesai).
 3. Playlist penuh (tambah/hapus/buka lagu), antrean (queue) yang bisa dilihat, "putar berikutnya", shuffle.
 4. Beranda dinamis, riwayat "baru diputar", lirik sinkron (`syncedLyrics` dari LRCLIB), import playlist Spotify, download offline.
-5. Rate limit + CORS di backend; README dengan disclaimer & demo.
+5. README dengan demo (screenshot/GIF).

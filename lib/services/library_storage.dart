@@ -3,12 +3,14 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/song.dart';
+import 'youtube_source.dart';
 
 /// Penyimpanan lokal untuk lagu favorit dan playlist.
 class LibraryStorage {
   static const _favoritesKey = 'favorite_songs_v2';
   static const _legacyFavoritesKey = 'liked_songs';
   static const _playlistsKey = 'custom_playlists';
+  static const _qualityKey = 'audio_quality';
 
   Future<List<Song>> loadFavorites() async {
     final prefs = await SharedPreferences.getInstance();
@@ -49,5 +51,17 @@ class LibraryStorage {
   Future<void> savePlaylists(Map<String, List<String>> playlists) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_playlistsKey, jsonEncode(playlists));
+  }
+
+  Future<AudioQuality> loadQuality() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_qualityKey) == 'saver'
+        ? AudioQuality.saver
+        : AudioQuality.high;
+  }
+
+  Future<void> saveQuality(AudioQuality quality) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_qualityKey, quality.name);
   }
 }

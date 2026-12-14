@@ -3,10 +3,18 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 
 import '../core/theme/app_theme.dart';
+import '../player/player_controller.dart';
 
 class HomeScreen extends StatefulWidget {
-  final ValueChanged<String> onPlay;
-  const HomeScreen({super.key, required this.onPlay});
+  final PlayerController controller;
+  final ValueChanged<String> onPlayQuery;
+  final VoidCallback onOpenSettings;
+  const HomeScreen({
+    super.key,
+    required this.controller,
+    required this.onPlayQuery,
+    required this.onOpenSettings,
+  });
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -16,11 +24,11 @@ class _HomeScreenState extends State<HomeScreen> {
   // Sementara masih daftar tetap. Akan diganti beranda dinamis (langkah 4).
   static const List<Map<String, String>> _songPool = [
     {"title": "Ariana Grande - bye (Altare Remix)", "query": "Ariana Grande bye Altare Remix"},
-    {"title": "Alan Walker - Spectre", "query": "Alan Walker Spectre NCS"},
-    {"title": "Coldplay - Yellow", "query": "Coldplay Yellow audio"},
-    {"title": "Maroon 5 - Sugar", "query": "Maroon 5 Sugar audio"},
-    {"title": "Imagine Dragons - Believer", "query": "Imagine Dragons Believer audio"},
-    {"title": "Blackpink - How You Like That", "query": "Blackpink How You Like That audio"},
+    {"title": "Alan Walker - Spectre", "query": "Alan Walker Spectre"},
+    {"title": "Coldplay - Yellow", "query": "Coldplay Yellow"},
+    {"title": "Maroon 5 - Sugar", "query": "Maroon 5 Sugar"},
+    {"title": "Imagine Dragons - Believer", "query": "Imagine Dragons Believer"},
+    {"title": "Blackpink - How You Like That", "query": "Blackpink How You Like That"},
   ];
 
   List<Map<String, String>> _daily = [];
@@ -55,9 +63,19 @@ class _HomeScreenState extends State<HomeScreen> {
                     Text("Music", style: TextStyle(fontSize: 24, fontWeight: FontWeight.w300, color: archiveAccentColor)),
                   ],
                 ),
-                IconButton(
-                  icon: const Icon(Icons.refresh_rounded, color: Colors.white70),
-                  onPressed: _generateDailyMix,
+                Row(
+                  children: [
+                    IconButton(
+                      tooltip: 'Acak rekomendasi',
+                      icon: const Icon(Icons.refresh_rounded, color: Colors.white70),
+                      onPressed: _generateDailyMix,
+                    ),
+                    IconButton(
+                      tooltip: 'Pengaturan',
+                      icon: const Icon(Icons.settings_rounded, color: Colors.white70),
+                      onPressed: widget.onOpenSettings,
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -66,21 +84,25 @@ class _HomeScreenState extends State<HomeScreen> {
                 style: TextStyle(fontSize: 16, color: Colors.white70, fontWeight: FontWeight.w500)),
             const SizedBox(height: 10),
             Expanded(
-              child: ListView.builder(
+              child: ListenableBuilder(
+                listenable: widget.controller,
+                builder: (context, _) => ListView.builder(
                 padding: const EdgeInsets.only(bottom: 90),
                 itemCount: _daily.length,
                 itemBuilder: (context, i) {
                   final song = _daily[i];
                   return ListTile(
+                    enabled: !widget.controller.isLoading,
                     contentPadding: const EdgeInsets.symmetric(vertical: 4),
                     leading: const Icon(Icons.play_circle_fill_rounded, color: archiveAccentColor, size: 40),
                     title: Text(song["title"]!,
                         style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w500)),
                     subtitle: const Text("Ketuk untuk memutar",
                         style: TextStyle(color: Colors.white30, fontSize: 12)),
-                    onTap: () => widget.onPlay(song["query"]!),
+                    onTap: () => widget.onPlayQuery(song["query"]!),
                   );
                 },
+                ),
               ),
             ),
           ],
