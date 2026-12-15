@@ -24,6 +24,7 @@ class MainShell extends StatefulWidget {
 class _MainShellState extends State<MainShell> {
   int _currentIndex = 0;
   final UpdateService _updates = UpdateService();
+  final GlobalKey<SearchScreenState> _searchKey = GlobalKey<SearchScreenState>();
 
   PlayerController get _c => widget.controller;
 
@@ -52,7 +53,12 @@ class _MainShellState extends State<MainShell> {
   }
 
   Future<void> _playSong(Song song) => _guard(() => _c.playSong(song));
-  Future<void> _playQuery(String query) => _guard(() => _c.playQuery(query));
+
+  /// Dari kartu kategori di Beranda: pindah ke tab Cari lalu cari.
+  void _browse(String query) {
+    setState(() => _currentIndex = 1);
+    _searchKey.currentState?.searchFor(query);
+  }
 
   void _openFullPlayer() {
     showModalBottomSheet(
@@ -85,10 +91,11 @@ class _MainShellState extends State<MainShell> {
             children: [
               HomeScreen(
                 controller: _c,
-                onPlayQuery: _playQuery,
+                onPlaySong: _playSong,
+                onBrowse: _browse,
                 onOpenSettings: _openSettings,
               ),
-              SearchScreen(controller: _c, onPlaySong: _playSong),
+              SearchScreen(key: _searchKey, controller: _c, onPlaySong: _playSong),
               LibraryScreen(controller: _c, onPlaySong: _playSong),
             ],
           ),
@@ -101,17 +108,19 @@ class _MainShellState extends State<MainShell> {
         ],
       ),
       bottomNavigationBar: BottomNavigationBar(
-        backgroundColor: Colors.black,
+        backgroundColor: const Color(0xFF0A0A0A),
         selectedItemColor: archiveAccentColor,
         unselectedItemColor: Colors.white54,
         currentIndex: _currentIndex,
         onTap: (i) => setState(() => _currentIndex = i),
         type: BottomNavigationBarType.fixed,
-        elevation: 10,
+        elevation: 0,
+        selectedFontSize: 11,
+        unselectedFontSize: 11,
         items: const [
-          BottomNavigationBarItem(icon: Icon(Icons.home_filled), label: 'Beranda'),
+          BottomNavigationBarItem(icon: Icon(Icons.home_outlined), activeIcon: Icon(Icons.home_rounded), label: 'Beranda'),
           BottomNavigationBarItem(icon: Icon(Icons.search_rounded), label: 'Cari'),
-          BottomNavigationBarItem(icon: Icon(Icons.library_music), label: 'Koleksi'),
+          BottomNavigationBarItem(icon: Icon(Icons.library_music_outlined), activeIcon: Icon(Icons.library_music_rounded), label: 'Koleksi'),
         ],
       ),
     );

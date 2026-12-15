@@ -10,7 +10,8 @@
 
 ## ✨ Fitur
 
-* 🔎 **Pencarian YouTube Music** dengan daftar hasil (judul, artis, cover, durasi).
+* 🔎 **Pencarian YouTube Music** dengan daftar hasil, riwayat pencarian, dan kategori (Pop Indonesia, Galau, K-Pop, Lo-fi, dll).
+* ✨ **Rekomendasi pribadi** dari artis yang paling sering kamu dengar, plus "Baru diputar" dan "Sering kamu dengar" di Beranda. Semua dihitung di HP, tanpa akun.
 * 🚫 **Bebas iklan & tanpa pelacakan.**
 * 🎧 **Pilihan kualitas audio:** Tinggi (±130 kbps) atau Hemat kuota (±50 kbps).
 * ❤️ **Lagu yang Disukai** tersimpan di HP.

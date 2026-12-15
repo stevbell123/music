@@ -1,18 +1,20 @@
-import 'dart:math';
-
 import 'package:flutter/material.dart';
 
 import '../core/theme/app_theme.dart';
+import '../models/song.dart';
 import '../player/player_controller.dart';
+import '../widgets/home_widgets.dart';
 
 class HomeScreen extends StatefulWidget {
   final PlayerController controller;
-  final ValueChanged<String> onPlayQuery;
+  final ValueChanged<Song> onPlaySong;
+  final ValueChanged<String> onBrowse;
   final VoidCallback onOpenSettings;
   const HomeScreen({
     super.key,
     required this.controller,
-    required this.onPlayQuery,
+    required this.onPlaySong,
+    required this.onBrowse,
     required this.onOpenSettings,
   });
 
@@ -21,92 +23,151 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  // Sementara masih daftar tetap. Akan diganti beranda dinamis (langkah 4).
-  static const List<Map<String, String>> _songPool = [
-    {"title": "Ariana Grande - bye (Altare Remix)", "query": "Ariana Grande bye Altare Remix"},
-    {"title": "Alan Walker - Spectre", "query": "Alan Walker Spectre"},
-    {"title": "Coldplay - Yellow", "query": "Coldplay Yellow"},
-    {"title": "Maroon 5 - Sugar", "query": "Maroon 5 Sugar"},
-    {"title": "Imagine Dragons - Believer", "query": "Imagine Dragons Believer"},
-    {"title": "Blackpink - How You Like That", "query": "Blackpink How You Like That"},
-  ];
-
-  List<Map<String, String>> _daily = [];
+  PlayerController get _c => widget.controller;
 
   @override
   void initState() {
     super.initState();
-    _generateDailyMix();
+    _c.loadRecommendations();
   }
 
-  void _generateDailyMix() {
-    final list = List<Map<String, String>>.from(_songPool)..shuffle(Random());
-    setState(() => _daily = list.take(4).toList());
+  String _greeting() {
+    final h = DateTime.now().hour;
+    if (h < 11) return 'Selamat pagi';
+    if (h < 15) return 'Selamat siang';
+    if (h < 18) return 'Selamat sore';
+    return 'Selamat malam';
   }
 
   @override
   Widget build(BuildContext context) {
     return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      child: ListenableBuilder(
+        listenable: _c,
+        builder: (context, _) {
+          final recent = _c.recentSongs(limit: 6);
+          final top = _c.topSongs();
+          final artists = _c.topArtists;
+          final reco = _c.recommendations;
+
+          return RefreshIndicator(
+            color: archiveAccentColor,
+            backgroundColor: const Color(0xFF1E1E1E),
+            onRefresh: () => _c.loadRecommendations(force: true),
+            child: ListView(
+              padding: const EdgeInsets.only(bottom: 100),
               children: [
-                const Row(
-                  children: [
-                    Icon(Icons.graphic_eq_rounded, color: archiveAccentColor, size: 28),
-                    SizedBox(width: 8),
-                    Text("Archive", style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Colors.white)),
-                    Text("Music", style: TextStyle(fontSize: 24, fontWeight: FontWeight.w300, color: archiveAccentColor)),
-                  ],
-                ),
-                Row(
-                  children: [
-                    IconButton(
-                      tooltip: 'Acak rekomendasi',
-                      icon: const Icon(Icons.refresh_rounded, color: Colors.white70),
-                      onPressed: _generateDailyMix,
+                _buildHeader(),
+
+                // Baru diputar: grid 2 kolom
+                if (recent.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                    child: GridView.builder(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 2,
+                        mainAxisSpacing: 8,
+                        crossAxisSpacing: 8,
+                        mainAxisExtent: 52,
+                      ),
+                      itemCount: recent.length,
+                      itemBuilder: (context, i) => QuickTile(
+                        song: recent[i],
+                        controller: _c,
+                        onTap: () => widget.onPlaySong(recent[i]),
+                      ),
                     ),
-                    IconButton(
-                      tooltip: 'Pengaturan',
-                      icon: const Icon(Icons.settings_rounded, color: Colors.white70),
-                      onPressed: widget.onOpenSettings,
-                    ),
-                  ],
+                  ),
+
+                // Rekomendasi
+                SectionHeader(
+                  title: _c.hasHistory ? 'Rekomendasi untukmu' : 'Mulai dari sini',
+                  subtitle: artists.isNotEmpty
+                      ? 'Karena kamu sering dengar ${artists.join(", ")}'
+                      : 'Lagu populer saat ini',
+                  action: IconButton(
+                    tooltip: 'Muat ulang',
+                    icon: const Icon(Icons.refresh_rounded, color: Colors.white54),
+                    onPressed:
+                        _c.recoLoading ? null : () => _c.loadRecommendations(force: true),
+                  ),
                 ),
+                if (_c.recoLoading && reco.isEmpty)
+                  const CarouselSkeleton()
+                else if (reco.isEmpty)
+                  _emptyReco()
+                else
+                  SongCarousel(songs: reco, controller: _c, onPlaySong: widget.onPlaySong),
+
+                // Sering didengar
+                if (top.isNotEmpty) ...[
+                  const SectionHeader(
+                      title: 'Sering kamu dengar', subtitle: 'Lagu yang paling sering kamu putar'),
+                  SongCarousel(songs: top, controller: _c, onPlaySong: widget.onPlaySong),
+                ],
+
+                // Jelajahi
+                const SectionHeader(title: 'Jelajahi', subtitle: 'Pilih suasana hatimu'),
+                GenreGrid(onSelect: widget.onBrowse, limit: 6),
               ],
             ),
-            const SizedBox(height: 25),
-            const Text("Rekomendasi Untukmu Hari Ini:",
-                style: TextStyle(fontSize: 16, color: Colors.white70, fontWeight: FontWeight.w500)),
-            const SizedBox(height: 10),
-            Expanded(
-              child: ListenableBuilder(
-                listenable: widget.controller,
-                builder: (context, _) => ListView.builder(
-                padding: const EdgeInsets.only(bottom: 90),
-                itemCount: _daily.length,
-                itemBuilder: (context, i) {
-                  final song = _daily[i];
-                  return ListTile(
-                    enabled: !widget.controller.isLoading,
-                    contentPadding: const EdgeInsets.symmetric(vertical: 4),
-                    leading: const Icon(Icons.play_circle_fill_rounded, color: archiveAccentColor, size: 40),
-                    title: Text(song["title"]!,
-                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w500)),
-                    subtitle: const Text("Ketuk untuk memutar",
-                        style: TextStyle(color: Colors.white30, fontSize: 12)),
-                    onTap: () => widget.onPlayQuery(song["query"]!),
-                  );
-                },
-                ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildHeader() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+      child: Row(
+        children: [
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: LinearGradient(
+                colors: [archiveAccentColor, Colors.blueAccent.shade400],
               ),
             ),
-          ],
-        ),
+            child: const Icon(Icons.graphic_eq_rounded, color: Colors.black, size: 20),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(_greeting(),
+                style: const TextStyle(
+                    fontSize: 22, fontWeight: FontWeight.bold, color: Colors.white)),
+          ),
+          IconButton(
+            tooltip: 'Pengaturan',
+            icon: const Icon(Icons.settings_outlined, color: Colors.white70),
+            onPressed: widget.onOpenSettings,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _emptyReco() {
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.05),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: const Row(
+        children: [
+          Icon(Icons.wifi_off_rounded, color: Colors.white38),
+          SizedBox(width: 12),
+          Expanded(
+            child: Text('Rekomendasi belum bisa dimuat. Tarik ke bawah untuk coba lagi.',
+                style: TextStyle(color: Colors.white54, fontSize: 13)),
+          ),
+        ],
       ),
     );
   }
