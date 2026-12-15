@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../core/theme/app_theme.dart';
@@ -35,6 +36,9 @@ class _MainShellState extends State<MainShell> {
   }
 
   Future<void> _checkUpdate() async {
+    // Saat `flutter run` (debug) nomor build selalu 1, jadi popup update
+    // akan selalu muncul. Cek otomatis hanya di APK rilis.
+    if (kDebugMode) return;
     final update = await _updates.check();
     if (update != null && mounted) showUpdateDialog(context, update);
   }
