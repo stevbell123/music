@@ -9,21 +9,21 @@ import '../core/theme/app_theme.dart';
 import '../models/song.dart';
 import '../services/library_storage.dart';
 import '../services/metadata_service.dart';
-import '../services/music_api.dart';
+import '../services/youtube_source.dart';
 
-/// Satu sumber kebenaran untuk pemutar dan koleksi favorit.
+/// Satu sumber kebenaran untuk pemutar, favorit, dan pengaturan kualitas.
 /// Semua layar mendengarkan class ini, jadi tampilannya selalu ikut
 /// berubah saat lagu ganti atau favorit berubah.
 class PlayerController extends ChangeNotifier {
   PlayerController({
-    required MusicApi api,
+    required YoutubeSource source,
     required MetadataService metadata,
     required LibraryStorage storage,
-  })  : _api = api,
+  })  : _source = source,
         _metadata = metadata,
         _storage = storage;
 
-  final MusicApi _api;
+  final YoutubeSource _source;
   final MetadataService _metadata;
   final LibraryStorage _storage;
 
@@ -33,40 +33,51 @@ class PlayerController extends ChangeNotifier {
   final Random _random = Random();
 
   Song? _currentSong;
+  String? _currentStreamInfo;
   Color _dominantColor = archiveAccentColor;
-  bool _isLoading = false;
+  String? _loadingKey;
   List<Song> _favorites = [];
+  AudioQuality _quality = AudioQuality.high;
   bool _disposed = false;
 
   Song? get currentSong => _currentSong;
+
+  /// Contoh: "opus · 132 kbps". Null kalau belum diketahui.
+  String? get currentStreamInfo => _currentStreamInfo;
   Color get dominantColor => _dominantColor;
-  bool get isLoading => _isLoading;
+  bool get isLoading => _loadingKey != null;
+  bool isLoadingSong(Song song) => _loadingKey == song.key;
   List<Song> get favorites => List.unmodifiable(_favorites);
+  AudioQuality get quality => _quality;
   MetadataService get metadata => _metadata;
+  YoutubeSource get source => _source;
 
   bool get isCurrentFavorite =>
       _currentSong != null && _favorites.contains(_currentSong);
+  bool isFavorite(Song song) => _favorites.contains(song);
 
   Future<void> init() async {
     await player.setAudioSource(_queue);
     player.sequenceStateStream.listen(_onSequenceState);
     _favorites = await _storage.loadFavorites();
+    _quality = await _storage.loadQuality();
     _notify();
   }
 
   void _onSequenceState(SequenceState? state) {
     final tag = state?.currentSource?.tag;
     if (tag is! MediaItem) return;
+    final extras = tag.extras ?? const {};
     final song = Song(
+      videoId: extras['videoId'] as String?,
       title: tag.title,
       artist: tag.artist ?? 'Unknown',
-      query: tag.extras?['query'] as String? ?? tag.title,
       artUrl: tag.artUri?.toString(),
+      durationSec: tag.duration?.inSeconds,
     );
-    if (song.key == _currentSong?.key && song.artUrl == _currentSong?.artUrl) {
-      return;
-    }
+    if (song.key == _currentSong?.key) return;
     _currentSong = song;
+    _currentStreamInfo = extras['streamInfo'] as String?;
     _notify();
     if (song.artUrl != null) _updatePalette(song);
   }
@@ -84,42 +95,78 @@ class PlayerController extends ChangeNotifier {
     _notify();
   }
 
-  /// Cari lagu di server lalu putar. Melempar [MusicApiException] kalau gagal.
-  Future<void> playQuery(String query) async {
-    query = query.trim();
-    if (query.isEmpty || _isLoading) return;
-    _isLoading = true;
+  Future<List<Song>> search(String query) => _source.search(query.trim());
+
+  /// Putar lagu. Melempar [SourceException] kalau gagal.
+  Future<void> playSong(Song song) async {
+    if (isLoading) return;
+    _loadingKey = song.key;
     _notify();
     try {
-      final result = await _api.searchAndPlay(query);
-      final art = await _metadata.albumArt(result.title, result.artist);
+      var target = song;
+      // Favorit lama belum punya videoId: cari dulu.
+      if (target.videoId == null) {
+        final results = await _source.search(target.query);
+        if (results.isEmpty) {
+          throw SourceException('Lagu "${song.title}" tidak ditemukan');
+        }
+        target = results.first;
+      }
+
+      final stream = await _source.resolve(target, _quality);
+      final resolved = stream.song;
+      final info = stream.bitrateKbps > 0
+          ? '${stream.format} · ${stream.bitrateKbps} kbps'
+          : stream.format;
+
       final source = AudioSource.uri(
-        Uri.parse(result.streamUrl),
-        headers: result.headers,
+        Uri.parse(stream.url),
+        headers: stream.headers.isEmpty ? null : stream.headers,
         tag: MediaItem(
-          id: result.streamUrl,
+          id: resolved.videoId!,
           album: 'ArchiveMusic',
-          title: result.title,
-          artist: result.artist,
-          artUri: Uri.parse(art),
-          extras: {'query': query},
+          title: resolved.title,
+          artist: resolved.artist,
+          artUri: resolved.artUrl == null ? null : Uri.parse(resolved.artUrl!),
+          duration: resolved.durationSec == null
+              ? null
+              : Duration(seconds: resolved.durationSec!),
+          extras: {'videoId': resolved.videoId, 'streamInfo': info},
         ),
       );
       await _queue.add(source);
       await player.seek(Duration.zero, index: _queue.length - 1);
       player.play();
+
+      // Lengkapi data favorit lama dengan videoId & cover.
+      final favIndex = _favorites.indexOf(song);
+      if (favIndex != -1 && song.videoId == null) {
+        _favorites[favIndex] = resolved;
+        await _storage.saveFavorites(_favorites);
+      }
     } finally {
-      _isLoading = false;
+      _loadingKey = null;
       _notify();
     }
   }
 
-  Future<void> playSong(Song song) => playQuery(song.query);
+  /// Cari lalu putar hasil teratas (dipakai di Beranda).
+  Future<void> playQuery(String query) async {
+    final results = await _source.search(query);
+    if (results.isEmpty) throw SourceException('"$query" tidak ditemukan');
+    await playSong(results.first);
+  }
 
   /// Putar satu lagu acak dari daftar.
   Future<void> playRandom(List<Song> songs) async {
     if (songs.isEmpty) return;
     await playSong(songs[_random.nextInt(songs.length)]);
+  }
+
+  Future<void> setQuality(AudioQuality quality) async {
+    _quality = quality;
+    _notify();
+    await _storage.saveQuality(quality);
   }
 
   Future<void> toggleShuffle() async {
@@ -131,9 +178,7 @@ class PlayerController extends ChangeNotifier {
   Future<void> toggleRepeatOne() => player
       .setLoopMode(player.loopMode == LoopMode.one ? LoopMode.off : LoopMode.one);
 
-  Future<void> toggleCurrentFavorite() async {
-    final song = _currentSong;
-    if (song == null) return;
+  Future<void> toggleFavorite(Song song) async {
     if (_favorites.contains(song)) {
       _favorites.remove(song);
     } else {
@@ -141,6 +186,11 @@ class PlayerController extends ChangeNotifier {
     }
     _notify();
     await _storage.saveFavorites(_favorites);
+  }
+
+  Future<void> toggleCurrentFavorite() async {
+    final song = _currentSong;
+    if (song != null) await toggleFavorite(song);
   }
 
   Future<void> removeFavorite(Song song) async {

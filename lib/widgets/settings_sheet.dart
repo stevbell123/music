@@ -1,0 +1,178 @@
+import 'package:flutter/material.dart';
+
+import '../core/theme/app_theme.dart';
+import '../player/player_controller.dart';
+import '../services/update_service.dart';
+import '../services/youtube_source.dart';
+import 'update_dialog.dart';
+
+/// Pengaturan: kualitas audio, tes sumber, info versi, cek update.
+class SettingsSheet extends StatefulWidget {
+  final PlayerController controller;
+  final UpdateService updates;
+  const SettingsSheet({super.key, required this.controller, required this.updates});
+
+  @override
+  State<SettingsSheet> createState() => _SettingsSheetState();
+}
+
+class _SettingsSheetState extends State<SettingsSheet> {
+  String _appVersion = '...';
+  String _extractorVersion = '...';
+  String? _testResult;
+  bool _testing = false;
+  bool _checkingUpdate = false;
+
+  PlayerController get _c => widget.controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadVersions();
+  }
+
+  Future<void> _loadVersions() async {
+    final app = await widget.updates.currentVersion();
+    final ext = await _c.source.extractorVersion();
+    if (mounted) {
+      setState(() {
+        _appVersion = app;
+        _extractorVersion = ext;
+      });
+    }
+  }
+
+  /// Cari satu lagu lalu ambil link audionya, tanpa memutar.
+  Future<void> _testSource() async {
+    setState(() {
+      _testing = true;
+      _testResult = null;
+    });
+    final sw = Stopwatch()..start();
+    String result;
+    try {
+      final songs = await _c.source.search('Coldplay Yellow');
+      if (songs.isEmpty) {
+        result = '❌ Pencarian berhasil tapi hasilnya kosong.';
+      } else {
+        final stream = await _c.source.resolve(songs.first, _c.quality);
+        result = '✅ Berhasil (${sw.elapsedMilliseconds} ms)\n'
+            '${songs.length} hasil, contoh: ${songs.first.title} - ${songs.first.artist}\n'
+            'Audio: ${stream.format} · ${stream.bitrateKbps} kbps';
+      }
+    } catch (e) {
+      result = '❌ Gagal: $e';
+    }
+    if (mounted) {
+      setState(() {
+        _testing = false;
+        _testResult = result;
+      });
+    }
+  }
+
+  Future<void> _checkUpdate() async {
+    setState(() => _checkingUpdate = true);
+    final update = await widget.updates.check();
+    if (!mounted) return;
+    setState(() => _checkingUpdate = false);
+    if (update == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Sudah versi terbaru'), duration: Duration(seconds: 2)));
+    } else {
+      showUpdateDialog(context, update);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+        child: ListenableBuilder(
+          listenable: _c,
+          builder: (context, _) => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 5,
+                  decoration: BoxDecoration(
+                      color: Colors.white24, borderRadius: BorderRadius.circular(10)),
+                ),
+              ),
+              const SizedBox(height: 16),
+              const Text('Pengaturan',
+                  style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Colors.white)),
+              const SizedBox(height: 16),
+              const Text('Kualitas audio',
+                  style: TextStyle(color: Colors.white70, fontWeight: FontWeight.w600)),
+              _qualityTile(AudioQuality.high, 'Tinggi',
+                  'Sekitar 130 kbps · ±1 MB per menit · ±60 MB per jam'),
+              _qualityTile(AudioQuality.saver, 'Hemat kuota',
+                  'Sekitar 50 kbps · ±0,4 MB per menit · ±25 MB per jam'),
+              const Padding(
+                padding: EdgeInsets.only(left: 16, bottom: 8),
+                child: Text('Berlaku untuk lagu berikutnya yang diputar.',
+                    style: TextStyle(color: Colors.white38, fontSize: 12)),
+              ),
+              const Divider(color: Colors.white12),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.network_check_rounded, color: archiveAccentColor),
+                title: const Text('Tes sumber audio', style: TextStyle(color: Colors.white)),
+                subtitle: const Text('Cek apakah pencarian & audio YouTube jalan di HP ini',
+                    style: TextStyle(color: Colors.white54, fontSize: 12)),
+                trailing: _testing
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: archiveAccentColor))
+                    : null,
+                onTap: _testing ? null : _testSource,
+              ),
+              if (_testResult != null)
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                      color: Colors.white10, borderRadius: BorderRadius.circular(8)),
+                  child: SelectableText(_testResult!,
+                      style: const TextStyle(color: Colors.white, fontSize: 13)),
+                ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.system_update_rounded, color: archiveAccentColor),
+                title: const Text('Cek update', style: TextStyle(color: Colors.white)),
+                subtitle: Text('Aplikasi $_appVersion · NewPipeExtractor $_extractorVersion',
+                    style: const TextStyle(color: Colors.white54, fontSize: 12)),
+                trailing: _checkingUpdate
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: archiveAccentColor))
+                    : null,
+                onTap: _checkingUpdate ? null : _checkUpdate,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _qualityTile(AudioQuality value, String title, String subtitle) {
+    final selected = _c.quality == value;
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: Icon(
+        selected ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+        color: selected ? archiveAccentColor : Colors.white54,
+      ),
+      title: Text(title, style: const TextStyle(color: Colors.white)),
+      subtitle: Text(subtitle, style: const TextStyle(color: Colors.white54, fontSize: 12)),
+      onTap: () => _c.setQuality(value),
+    );
+  }
+}

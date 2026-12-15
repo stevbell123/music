@@ -3,25 +3,20 @@ import 'package:flutter/material.dart';
 import '../core/theme/app_theme.dart';
 import '../models/song.dart';
 import '../player/player_controller.dart';
-import '../services/metadata_service.dart';
+import '../widgets/song_tile.dart';
 
 class LikedSongsScreen extends StatelessWidget {
   final PlayerController controller;
-  final ValueChanged<String> onPlay;
-  const LikedSongsScreen({super.key, required this.controller, required this.onPlay});
-
-  void _play(BuildContext context, Song song) {
-    onPlay(song.query);
-    Navigator.pop(context);
-  }
+  final ValueChanged<Song> onPlaySong;
+  const LikedSongsScreen({super.key, required this.controller, required this.onPlaySong});
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFF121212),
       appBar: AppBar(backgroundColor: Colors.transparent, elevation: 0),
-      // Mendengarkan controller, jadi daftar langsung ter-update
-      // saat lagu dihapus (dulu harus pushReplacement dan tetap basi).
+      // Mendengarkan controller, jadi daftar langsung ter-update saat
+      // lagu dihapus atau ditambah.
       body: ListenableBuilder(
         listenable: controller,
         builder: (context, _) {
@@ -46,14 +41,11 @@ class LikedSongsScreen extends StatelessWidget {
                       icon: const Icon(Icons.shuffle, color: archiveAccentColor, size: 28),
                       onPressed: songs.isEmpty
                           ? null
-                          : () {
-                              final shuffled = List<Song>.from(songs)..shuffle();
-                              _play(context, shuffled.first);
-                            },
+                          : () => onPlaySong((List<Song>.from(songs)..shuffle()).first),
                     ),
                     const SizedBox(width: 8),
                     GestureDetector(
-                      onTap: songs.isEmpty ? null : () => _play(context, songs.first),
+                      onTap: songs.isEmpty ? null : () => onPlaySong(songs.first),
                       child: Container(
                         height: 50,
                         width: 50,
@@ -71,35 +63,14 @@ class LikedSongsScreen extends StatelessWidget {
                         child: Text("Belum ada lagu favorit.",
                             style: TextStyle(color: Colors.white54)))
                     : ListView.builder(
+                        padding: const EdgeInsets.only(bottom: 24),
                         itemCount: songs.length,
                         itemBuilder: (context, i) {
                           final song = songs[i];
-                          return ListTile(
-                            contentPadding:
-                                const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                            leading: ClipRRect(
-                              borderRadius: BorderRadius.circular(4),
-                              child: Image.network(
-                                song.artUrl ?? placeholderArt(song.title),
-                                width: 50,
-                                height: 50,
-                                fit: BoxFit.cover,
-                                errorBuilder: (_, __, ___) => Container(
-                                    width: 50, height: 50, color: Colors.white10),
-                              ),
-                            ),
-                            title: Text(song.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w500)),
-                            subtitle: Text(song.artist,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(color: Colors.white54, fontSize: 13)),
-                            onTap: () => _play(context, song),
+                          return SongTile(
+                            song: song,
+                            controller: controller,
+                            onTap: () => onPlaySong(song),
                             trailing: IconButton(
                               icon: const Icon(Icons.favorite, color: archiveAccentColor),
                               onPressed: () {

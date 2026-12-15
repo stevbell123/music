@@ -1,42 +1,61 @@
-/// Satu lagu yang disimpan di koleksi (favorit, playlist).
-///
-/// URL stream sengaja tidak disimpan karena link dari server
-/// kedaluwarsa. Saat diputar, lagu dicari ulang lewat [query].
+/// Satu lagu. URL stream sengaja tidak disimpan karena link dari
+/// YouTube kedaluwarsa; saat diputar, link diambil ulang dari [videoId].
 class Song {
+  /// ID video YouTube. Null untuk data favorit lama (sebelum versi ini),
+  /// yang akan dicari ulang lewat [query] saat diputar.
+  final String? videoId;
   final String title;
   final String artist;
   final String? artUrl;
-
-  /// Kata kunci untuk mencari ulang lagu ini di server.
-  final String query;
+  final int? durationSec;
 
   const Song({
     required this.title,
     required this.artist,
-    required this.query,
+    this.videoId,
     this.artUrl,
+    this.durationSec,
   });
 
-  /// Kunci unik untuk membandingkan lagu (judul + artis).
-  String get key => '${title.toLowerCase()}|${artist.toLowerCase()}';
+  /// Kata kunci untuk mencari ulang lagu kalau [videoId] tidak ada.
+  String get query => artist == 'Unknown' ? title : '$title $artist';
+
+  String get key =>
+      videoId ?? '${title.toLowerCase()}|${artist.toLowerCase()}';
+
+  String get durationText {
+    final d = durationSec;
+    if (d == null || d <= 0) return '';
+    return '${d ~/ 60}:${(d % 60).toString().padLeft(2, '0')}';
+  }
+
+  Song copyWith({String? videoId, String? artUrl, int? durationSec}) => Song(
+        title: title,
+        artist: artist,
+        videoId: videoId ?? this.videoId,
+        artUrl: artUrl ?? this.artUrl,
+        durationSec: durationSec ?? this.durationSec,
+      );
 
   Map<String, dynamic> toJson() => {
         'title': title,
         'artist': artist,
-        'query': query,
+        if (videoId != null) 'videoId': videoId,
         if (artUrl != null) 'artUrl': artUrl,
+        if (durationSec != null) 'durationSec': durationSec,
       };
 
   factory Song.fromJson(Map<String, dynamic> json) => Song(
         title: json['title'] as String? ?? 'Tanpa judul',
         artist: json['artist'] as String? ?? 'Unknown',
-        query: json['query'] as String? ?? json['title'] as String? ?? '',
+        videoId: json['videoId'] as String?,
         artUrl: json['artUrl'] as String?,
+        durationSec: (json['durationSec'] as num?)?.toInt(),
       );
 
   /// Untuk data lama yang hanya menyimpan judul sebagai string.
   factory Song.fromLegacyTitle(String title) =>
-      Song(title: title, artist: 'Unknown', query: title);
+      Song(title: title, artist: 'Unknown');
 
   @override
   bool operator ==(Object other) => other is Song && other.key == key;

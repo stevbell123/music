@@ -1,14 +1,15 @@
 import 'package:flutter/material.dart';
 
 import '../core/theme/app_theme.dart';
+import '../models/song.dart';
 import '../player/player_controller.dart';
+import '../widgets/song_tile.dart';
 
-/// StatefulWidget supaya controller teks tidak dibuat ulang
-/// (dulu teks pencarian hilang setiap kali halaman di-rebuild).
+/// Pencarian YouTube Music dengan daftar hasil.
 class SearchScreen extends StatefulWidget {
   final PlayerController controller;
-  final ValueChanged<String> onPlay;
-  const SearchScreen({super.key, required this.controller, required this.onPlay});
+  final ValueChanged<Song> onPlaySong;
+  const SearchScreen({super.key, required this.controller, required this.onPlaySong});
 
   @override
   State<SearchScreen> createState() => _SearchScreenState();
@@ -16,6 +17,10 @@ class SearchScreen extends StatefulWidget {
 
 class _SearchScreenState extends State<SearchScreen> {
   final TextEditingController _text = TextEditingController();
+  List<Song> _results = [];
+  bool _searching = false;
+  String? _error;
+  int _requestId = 0;
 
   @override
   void dispose() {
@@ -23,23 +28,41 @@ class _SearchScreenState extends State<SearchScreen> {
     super.dispose();
   }
 
-  void _submit() {
+  Future<void> _search() async {
+    final query = _text.text.trim();
+    if (query.isEmpty) return;
     FocusScope.of(context).unfocus();
-    widget.onPlay(_text.text);
+    final id = ++_requestId;
+    setState(() {
+      _searching = true;
+      _error = null;
+    });
+    try {
+      final results = await widget.controller.search(query);
+      if (!mounted || id != _requestId) return;
+      setState(() => _results = results);
+    } catch (e) {
+      if (!mounted || id != _requestId) return;
+      setState(() => _error = e.toString());
+    } finally {
+      if (mounted && id == _requestId) setState(() => _searching = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text("Pencarian Global",
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
+            child: Text("Cari",
                 style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Colors.white)),
-            const SizedBox(height: 20),
-            Container(
+          ),
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Container(
               decoration: BoxDecoration(
                 color: Colors.white.withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(12),
@@ -50,27 +73,51 @@ class _SearchScreenState extends State<SearchScreen> {
                 style: const TextStyle(color: Colors.white),
                 textInputAction: TextInputAction.search,
                 decoration: InputDecoration(
-                  hintText: 'Masukkan artis atau judul lagu...',
+                  hintText: 'Judul lagu atau artis...',
                   hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.4)),
                   border: InputBorder.none,
                   contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                   suffixIcon: IconButton(
                     icon: const Icon(Icons.search_rounded, color: archiveAccentColor),
-                    onPressed: _submit,
+                    onPressed: _search,
                   ),
                 ),
-                onSubmitted: (_) => _submit(),
+                onSubmitted: (_) => _search(),
               ),
             ),
-            const SizedBox(height: 30),
-            ListenableBuilder(
-              listenable: widget.controller,
-              builder: (context, _) => widget.controller.isLoading
-                  ? const Center(child: CircularProgressIndicator(color: archiveAccentColor))
-                  : const SizedBox.shrink(),
-            ),
-          ],
+          ),
+          Expanded(child: _buildBody()),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBody() {
+    if (_searching) {
+      return const Center(child: CircularProgressIndicator(color: archiveAccentColor));
+    }
+    if (_error != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(_error!,
+              textAlign: TextAlign.center, style: const TextStyle(color: Colors.redAccent)),
         ),
+      );
+    }
+    if (_results.isEmpty) {
+      return const Center(
+        child: Text('Cari lagu favoritmu dari katalog YouTube Music',
+            style: TextStyle(color: Colors.white38)),
+      );
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.only(bottom: 90),
+      itemCount: _results.length,
+      itemBuilder: (context, i) => SongTile(
+        song: _results[i],
+        controller: widget.controller,
+        onTap: () => widget.onPlaySong(_results[i]),
       ),
     );
   }

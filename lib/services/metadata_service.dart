@@ -2,12 +2,10 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
-import 'music_api.dart';
-
 /// Membersihkan judul dari tag seperti "(Official Audio)" atau "[Lyrics]".
 String cleanTitle(String title) => title
     .replaceAll(
-        RegExp(r'\[.*?\]|\(.*?\)|Remix|Audio|Official|Lyrics|Lyric',
+        RegExp(r'\[.*?\]|\(.*?\)|Official|Lyrics|Lyric|Audio',
             caseSensitive: false),
         '')
     .replaceAll(RegExp(r'\s+'), ' ')
@@ -16,46 +14,32 @@ String cleanTitle(String title) => title
 String placeholderArt(String title) =>
     'https://ui-avatars.com/api/?name=${Uri.encodeComponent(title)}&background=000&color=00E5FF&size=512';
 
-/// Cover album (iTunes) dan lirik (server sendiri, LRCLIB, lyrics.ovh).
+/// Lirik dari LRCLIB, cadangan lyrics.ovh.
 class MetadataService {
-  final MusicApi _api;
   final http.Client _client;
-
-  MetadataService(this._api, {http.Client? client})
-      : _client = client ?? http.Client();
-
-  Future<String> albumArt(String title, String artist) async {
-    try {
-      final term = Uri.encodeComponent('${cleanTitle(title)} $artist');
-      final url = Uri.parse(
-          'https://itunes.apple.com/search?term=$term&entity=song&limit=1');
-      final response =
-          await _client.get(url).timeout(const Duration(seconds: 10));
-      if (response.statusCode == 200) {
-        final results = jsonDecode(response.body)['results'] as List?;
-        if (results != null && results.isNotEmpty) {
-          final img = results[0]['artworkUrl100'] as String;
-          return img.replaceAll('100x100bb', '512x512bb');
-        }
-      }
-    } catch (_) {}
-    return placeholderArt(title);
-  }
+  MetadataService({http.Client? client}) : _client = client ?? http.Client();
 
   Future<String> lyrics(String title, String artist) async {
     final clean = cleanTitle(title);
-    final query = '$clean $artist';
 
-    // 1. Server sendiri
-    final own = await _api.lyrics(query);
-    if (own != null) return own;
+    // 1. LRCLIB (pencocokan tepat judul + artis)
+    try {
+      final url = Uri.parse('https://lrclib.net/api/get').replace(
+          queryParameters: {'track_name': clean, 'artist_name': artist});
+      final response =
+          await _client.get(url).timeout(const Duration(seconds: 6));
+      if (response.statusCode == 200) {
+        final plain = jsonDecode(response.body)['plainLyrics'];
+        if (plain is String && plain.isNotEmpty) return plain;
+      }
+    } catch (_) {}
 
-    // 2. LRCLIB
+    // 2. LRCLIB (pencarian bebas)
     try {
       final url = Uri.parse('https://lrclib.net/api/search')
-          .replace(queryParameters: {'q': query});
+          .replace(queryParameters: {'q': '$clean $artist'});
       final response =
-          await _client.get(url).timeout(const Duration(seconds: 5));
+          await _client.get(url).timeout(const Duration(seconds: 6));
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body) as List?;
         if (data != null && data.isNotEmpty && data[0]['plainLyrics'] != null) {
@@ -69,10 +53,10 @@ class MetadataService {
       final url = Uri.parse(
           'https://api.lyrics.ovh/v1/${Uri.encodeComponent(artist)}/${Uri.encodeComponent(clean)}');
       final response =
-          await _client.get(url).timeout(const Duration(seconds: 5));
+          await _client.get(url).timeout(const Duration(seconds: 6));
       if (response.statusCode == 200) {
         final lyrics = jsonDecode(response.body)['lyrics'];
-        if (lyrics != null) return lyrics as String;
+        if (lyrics is String) return lyrics;
       }
     } catch (_) {}
 

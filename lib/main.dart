@@ -6,7 +6,7 @@ import 'player/player_controller.dart';
 import 'screens/main_shell.dart';
 import 'services/library_storage.dart';
 import 'services/metadata_service.dart';
-import 'services/music_api.dart';
+import 'services/youtube_source.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -16,10 +16,9 @@ Future<void> main() async {
     androidNotificationOngoing: true,
   );
 
-  final api = MusicApi();
   final controller = PlayerController(
-    api: api,
-    metadata: MetadataService(api),
+    source: YoutubeSource(),
+    metadata: MetadataService(),
     storage: LibraryStorage(),
   );
   await controller.init();

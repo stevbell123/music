@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../core/theme/app_theme.dart';
+import '../models/song.dart';
 import '../player/player_controller.dart';
+import '../services/update_service.dart';
 import '../widgets/mini_player.dart';
+import '../widgets/settings_sheet.dart';
+import '../widgets/update_dialog.dart';
 import 'full_player_screen.dart';
 import 'home_screen.dart';
 import 'library_screen.dart';
@@ -19,18 +23,25 @@ class MainShell extends StatefulWidget {
 
 class _MainShellState extends State<MainShell> {
   int _currentIndex = 0;
+  final UpdateService _updates = UpdateService();
 
   PlayerController get _c => widget.controller;
 
-  Future<void> _play(String query) async {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkUpdate());
+  }
+
+  Future<void> _checkUpdate() async {
+    final update = await _updates.check();
+    if (update != null && mounted) showUpdateDialog(context, update);
+  }
+
+  Future<void> _guard(Future<void> Function() action) async {
     final messenger = ScaffoldMessenger.of(context);
-    messenger.showSnackBar(const SnackBar(
-      content: Text('Memproses dari server...'),
-      backgroundColor: archiveAccentColor,
-      duration: Duration(seconds: 2),
-    ));
     try {
-      await _c.playQuery(query);
+      await action();
     } catch (e) {
       messenger.showSnackBar(SnackBar(
         content: Text(e.toString()),
@@ -39,6 +50,9 @@ class _MainShellState extends State<MainShell> {
       ));
     }
   }
+
+  Future<void> _playSong(Song song) => _guard(() => _c.playSong(song));
+  Future<void> _playQuery(String query) => _guard(() => _c.playQuery(query));
 
   void _openFullPlayer() {
     showModalBottomSheet(
@@ -49,18 +63,33 @@ class _MainShellState extends State<MainShell> {
     );
   }
 
+  void _openSettings() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF181818),
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (_) => SettingsSheet(controller: _c, updates: _updates),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       body: Stack(
         children: [
-          // IndexedStack menjaga state tiap tab (teks pencarian, scroll, dll).
+          // IndexedStack menjaga state tiap tab (hasil pencarian, scroll, dll).
           IndexedStack(
             index: _currentIndex,
             children: [
-              HomeScreen(onPlay: _play),
-              SearchScreen(controller: _c, onPlay: _play),
-              LibraryScreen(controller: _c, onPlay: _play),
+              HomeScreen(
+                controller: _c,
+                onPlayQuery: _playQuery,
+                onOpenSettings: _openSettings,
+              ),
+              SearchScreen(controller: _c, onPlaySong: _playSong),
+              LibraryScreen(controller: _c, onPlaySong: _playSong),
             ],
           ),
           Positioned(
