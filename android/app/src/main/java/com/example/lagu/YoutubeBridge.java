@@ -1,5 +1,7 @@
 package com.example.lagu;
 
+import android.content.Context;
+import android.net.ConnectivityManager;
 import android.os.Handler;
 import android.os.Looper;
 
@@ -25,6 +27,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -39,16 +42,19 @@ import io.flutter.plugin.common.MethodChannel;
  *  - search {query}            -> List lagu dari YouTube Music
  *  - stream {videoId, quality} -> URL audio + header yang dibutuhkan pemutar
  *  - version                   -> versi NewPipeExtractor (untuk layar tes)
+ *  - isMetered                 -> true kalau pakai data seluler / hotspot berbayar
  */
 final class YoutubeBridge implements MethodChannel.MethodCallHandler {
     static final String EXTRACTOR_VERSION = "v0.27.1";
 
     private static volatile boolean initialized = false;
 
+    private final Context context;
     private final ExecutorService executor = Executors.newFixedThreadPool(3);
     private final Handler main = new Handler(Looper.getMainLooper());
 
-    YoutubeBridge() {
+    YoutubeBridge(Context context) {
+        this.context = context.getApplicationContext();
         ensureInit();
     }
 
@@ -74,7 +80,14 @@ final class YoutubeBridge implements MethodChannel.MethodCallHandler {
             case "stream": {
                 final String videoId = call.argument("videoId");
                 final String quality = call.argument("quality");
-                run(result, () -> stream(videoId, "saver".equals(quality)));
+                run(result, () -> stream(videoId, quality == null ? "high" : quality));
+                break;
+            }
+            case "isMetered": {
+                final ConnectivityManager cm =
+                        (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
+                // Kalau tidak bisa dicek, anggap berbayar supaya hemat.
+                result.success(cm == null || cm.isActiveNetworkMetered());
                 break;
             }
             case "version":
@@ -138,28 +151,38 @@ final class YoutubeBridge implements MethodChannel.MethodCallHandler {
         return out;
     }
 
-    private Map<String, Object> stream(String videoId, boolean saver) throws Exception {
+    private Map<String, Object> stream(String videoId, String quality) throws Exception {
         if (videoId == null || videoId.isEmpty()) {
             throw new IllegalArgumentException("videoId kosong");
         }
         final StreamInfo info = StreamInfo.getInfo(ServiceList.YouTube,
                 "https://www.youtube.com/watch?v=" + videoId);
 
-        AudioStream chosen = null;
+        // Kandidat: progressive HTTP, audio asli (bukan dubbing).
+        final List<AudioStream> candidates = new ArrayList<>();
         for (AudioStream a : info.getAudioStreams()) {
             if (a.getDeliveryMethod() != DeliveryMethod.PROGRESSIVE_HTTP || !a.isUrl()) continue;
-            // Lewati dubbing/terjemahan, ambil audio asli.
             final AudioTrackType type = a.getAudioTrackType();
             if (type != null && type != AudioTrackType.ORIGINAL) continue;
-            if (chosen == null) {
-                chosen = a;
-            } else if (saver ? a.getAverageBitrate() < chosen.getAverageBitrate()
-                    : a.getAverageBitrate() > chosen.getAverageBitrate()) {
-                chosen = a;
-            }
+            candidates.add(a);
         }
-        if (chosen == null) {
+        if (candidates.isEmpty()) {
             throw new IllegalStateException("Tidak ada stream audio yang bisa diputar");
+        }
+
+        AudioStream chosen = candidates.get(0);
+        for (AudioStream a : candidates) {
+            switch (quality) {
+                case "saver":
+                    if (a.getAverageBitrate() < chosen.getAverageBitrate()) chosen = a;
+                    break;
+                case "balanced":
+                    // Target ±70 kbps; Opus lebih diutamakan karena paling efisien.
+                    if (balancedScore(a) < balancedScore(chosen)) chosen = a;
+                    break;
+                default: // high
+                    if (a.getAverageBitrate() > chosen.getAverageBitrate()) chosen = a;
+            }
         }
 
         final String url = chosen.getContent();
@@ -179,6 +202,16 @@ final class YoutubeBridge implements MethodChannel.MethodCallHandler {
                     YoutubeParsingHelper.getVisionOsUserAgent(NewPipe.getPreferredLocalization()));
         }
         return map;
+    }
+
+    /** Makin kecil makin cocok untuk mode Seimbang. */
+    private static int balancedScore(AudioStream a) {
+        final int bitrate = a.getAverageBitrate() > 0 ? a.getAverageBitrate() : 128;
+        final boolean opus = a.getFormat() != null
+                && a.getFormat().getName() != null
+                && a.getFormat().getName()
+                .toLowerCase(Locale.ROOT).contains("opus");
+        return Math.abs(bitrate - 70) + (opus ? 0 : 25);
     }
 
     @Nullable

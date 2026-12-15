@@ -41,7 +41,7 @@ class PlayerController extends ChangeNotifier {
   Color _dominantColor = archiveAccentColor;
   String? _loadingKey;
   List<Song> _favorites = [];
-  AudioQuality _quality = AudioQuality.high;
+  AudioQuality _quality = AudioQuality.auto;
   bool _disposed = false;
 
   /// Riwayat putar, diurutkan dari yang terakhir diputar.
@@ -179,7 +179,7 @@ class PlayerController extends ChangeNotifier {
         target = results.first;
       }
 
-      final stream = await _source.resolve(target, _quality);
+      final stream = await _source.resolve(target, await effectiveQuality());
       final resolved = stream.song;
       final info = stream.bitrateKbps > 0
           ? '${stream.format} · ${stream.bitrateKbps} kbps'
@@ -228,6 +228,13 @@ class PlayerController extends ChangeNotifier {
   Future<void> playRandom(List<Song> songs) async {
     if (songs.isEmpty) return;
     await playSong(songs[_random.nextInt(songs.length)]);
+  }
+
+  /// Kualitas yang benar-benar dipakai sekarang (mode Otomatis dicek
+  /// ke jaringan: Wi-Fi = Tinggi, data seluler = Seimbang).
+  Future<AudioQuality> effectiveQuality() async {
+    if (_quality != AudioQuality.auto) return _quality;
+    return await _source.isMetered() ? AudioQuality.balanced : AudioQuality.high;
   }
 
   Future<void> setQuality(AudioQuality quality) async {

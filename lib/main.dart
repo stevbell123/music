@@ -3,7 +3,7 @@ import 'package:just_audio_background/just_audio_background.dart';
 
 import 'core/theme/app_theme.dart';
 import 'player/player_controller.dart';
-import 'screens/main_shell.dart';
+import 'screens/splash_screen.dart';
 import 'services/library_storage.dart';
 import 'services/metadata_service.dart';
 import 'services/youtube_source.dart';
@@ -21,8 +21,7 @@ Future<void> main() async {
     metadata: MetadataService(),
     storage: LibraryStorage(),
   );
-  await controller.init();
-
+  // controller.init() dijalankan di AppBootstrap sambil intro tampil.
   runApp(ArchiveMusicApp(controller: controller));
 }
 
@@ -36,7 +35,7 @@ class ArchiveMusicApp extends StatelessWidget {
       title: 'ArchiveMusic',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.dark(),
-      home: MainShell(controller: controller),
+      home: AppBootstrap(controller: controller),
     );
   }
 }

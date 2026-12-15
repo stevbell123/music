@@ -55,10 +55,11 @@ class _SettingsSheetState extends State<SettingsSheet> {
       if (songs.isEmpty) {
         result = '❌ Pencarian berhasil tapi hasilnya kosong.';
       } else {
-        final stream = await _c.source.resolve(songs.first, _c.quality);
+        final quality = await _c.effectiveQuality();
+        final stream = await _c.source.resolve(songs.first, quality);
         result = '✅ Berhasil (${sw.elapsedMilliseconds} ms)\n'
             '${songs.length} hasil, contoh: ${songs.first.title} - ${songs.first.artist}\n'
-            'Audio: ${stream.format} · ${stream.bitrateKbps} kbps';
+            'Audio: ${stream.format} · ${stream.bitrateKbps} kbps (mode ${quality.name})';
       }
     } catch (e) {
       result = '❌ Gagal: $e';
@@ -108,10 +109,14 @@ class _SettingsSheetState extends State<SettingsSheet> {
               const SizedBox(height: 16),
               const Text('Kualitas audio',
                   style: TextStyle(color: Colors.white70, fontWeight: FontWeight.w600)),
+              _qualityTile(AudioQuality.auto, 'Otomatis (disarankan)',
+                  'Wi-Fi: Tinggi · Data seluler: Seimbang'),
               _qualityTile(AudioQuality.high, 'Tinggi',
-                  'Sekitar 130 kbps · ±1 MB per menit · ±60 MB per jam'),
+                  '±130 kbps Opus · ±1 MB/menit · ±55–60 MB/jam'),
+              _qualityTile(AudioQuality.balanced, 'Seimbang',
+                  '±70 kbps Opus · ±0,5 MB/menit · ±30 MB/jam · tetap jernih'),
               _qualityTile(AudioQuality.saver, 'Hemat kuota',
-                  'Sekitar 50 kbps · ±0,4 MB per menit · ±25 MB per jam'),
+                  '±50 kbps · ±0,4 MB/menit · ±22 MB/jam'),
               const Padding(
                 padding: EdgeInsets.only(left: 16, bottom: 8),
                 child: Text('Berlaku untuk lagu berikutnya yang diputar.',

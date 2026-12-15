@@ -3,6 +3,8 @@
 
     <!-- Network -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Untuk kualitas otomatis: cek Wi-Fi atau data seluler -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- Keep CPU awake during playback -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
