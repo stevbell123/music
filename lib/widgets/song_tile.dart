@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../core/theme/app_theme.dart';
 import '../models/song.dart';
 import '../player/player_controller.dart';
-import '../services/metadata_service.dart';
+import 'cover_image.dart';
 
 /// Baris lagu: cover, judul, artis · durasi, tombol favorit.
 class SongTile extends StatelessWidget {
@@ -40,14 +40,7 @@ class SongTile extends StatelessWidget {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(6),
-                  child: Image.network(
-                    song.artUrl ?? placeholderArt(song.title),
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) => Container(color: Colors.white10),
-                  ),
-                ),
+                CoverImage(url: song.artUrl, fallbackTitle: song.title, size: 52),
                 if (loading)
                   Container(
                     decoration: BoxDecoration(

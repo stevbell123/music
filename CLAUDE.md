@@ -18,7 +18,8 @@ Aplikasi streaming musik Flutter mirip Spotify tanpa iklan. Tujuan: **proyek por
 
 ## Status
 - Langkah 1 (refactor) dan langkah 2 (sumber NewPipe + halaman hasil pencarian) sudah dikerjakan di branch `refactor/struktur-dan-bugfix` (PR #1).
-- Belum: playlist penuh, queue yang bisa dilihat, beranda dinamis, lirik sinkron, download offline.
+- Beranda dinamis (branch `feat/beranda-rekomendasi`): riwayat putar (`play_history_v1`, maks 300), rekomendasi dari 3 artis teratas (skor = jumlah putar x bobot kebaruan) lewat pencarian YouTube Music, cache harian (`reco_cache_v1`), grid "baru diputar", "Sering kamu dengar", kartu genre, riwayat pencarian. Gambar memakai `CoverImage` (cacheWidth) supaya ringan.
+- Belum: playlist penuh, queue yang bisa dilihat, lirik sinkron, download offline.
 
 ## Masalah di kode lama (sebelum langkah 1)
 - Semua kode di satu file `lib/main.dart` (~930 baris). Folder `core/` ada di luar `lib/` sehingga tidak terpakai.
@@ -37,5 +38,5 @@ Aplikasi streaming musik Flutter mirip Spotify tanpa iklan. Tujuan: **proyek por
 1. Refactor ke `lib/models`, `lib/services`, `lib/screens`, `lib/widgets`; pindahkan konfigurasi ke `--dart-define`; hapus API key; perbaiki bug di atas.
 2. ~~Sumber NewPipe + halaman hasil pencarian~~ (selesai).
 3. Playlist penuh (tambah/hapus/buka lagu), antrean (queue) yang bisa dilihat, "putar berikutnya", shuffle.
-4. Beranda dinamis, riwayat "baru diputar", lirik sinkron (`syncedLyrics` dari LRCLIB), import playlist Spotify, download offline.
+4. ~~Beranda dinamis, riwayat "baru diputar"~~ (selesai), lirik sinkron (`syncedLyrics` dari LRCLIB), import playlist Spotify, download offline.
 5. README dengan demo (screenshot/GIF).

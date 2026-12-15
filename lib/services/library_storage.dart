@@ -2,15 +2,22 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../models/play_entry.dart';
 import '../models/song.dart';
 import 'youtube_source.dart';
 
-/// Penyimpanan lokal untuk lagu favorit dan playlist.
+/// Penyimpanan lokal: favorit, playlist, riwayat putar, pengaturan.
 class LibraryStorage {
   static const _favoritesKey = 'favorite_songs_v2';
   static const _legacyFavoritesKey = 'liked_songs';
   static const _playlistsKey = 'custom_playlists';
   static const _qualityKey = 'audio_quality';
+  static const _historyKey = 'play_history_v1';
+  static const _searchHistoryKey = 'search_history_v1';
+  static const _recoCacheKey = 'reco_cache_v1';
+
+  /// Batas riwayat supaya penyimpanan tetap kecil.
+  static const maxHistory = 300;
 
   Future<List<Song>> loadFavorites() async {
     final prefs = await SharedPreferences.getInstance();
@@ -63,5 +70,51 @@ class LibraryStorage {
   Future<void> saveQuality(AudioQuality quality) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_qualityKey, quality.name);
+  }
+
+  Future<List<PlayEntry>> loadHistory() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_historyKey);
+    if (raw == null) return [];
+    try {
+      return (jsonDecode(raw) as List)
+          .map((e) => PlayEntry.fromJson(Map<String, dynamic>.from(e)))
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<void> saveHistory(List<PlayEntry> entries) async {
+    final prefs = await SharedPreferences.getInstance();
+    final trimmed = entries.take(maxHistory).map((e) => e.toJson()).toList();
+    await prefs.setString(_historyKey, jsonEncode(trimmed));
+  }
+
+  Future<List<String>> loadSearchHistory() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getStringList(_searchHistoryKey) ?? [];
+  }
+
+  Future<void> saveSearchHistory(List<String> queries) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_searchHistoryKey, queries.take(10).toList());
+  }
+
+  /// Cache rekomendasi: {signature, day, songs}.
+  Future<Map<String, dynamic>?> loadRecoCache() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_recoCacheKey);
+    if (raw == null) return null;
+    try {
+      return Map<String, dynamic>.from(jsonDecode(raw) as Map);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> saveRecoCache(Map<String, dynamic> cache) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_recoCacheKey, jsonEncode(cache));
   }
 }

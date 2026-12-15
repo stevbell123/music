@@ -143,6 +143,19 @@ class _SettingsSheetState extends State<SettingsSheet> {
                 ),
               ListTile(
                 contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.history_toggle_off_rounded, color: archiveAccentColor),
+                title: const Text('Hapus riwayat putar', style: TextStyle(color: Colors.white)),
+                subtitle: const Text('Rekomendasi akan dimulai dari awal',
+                    style: TextStyle(color: Colors.white54, fontSize: 12)),
+                onTap: () async {
+                  await _c.clearHistory();
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                      content: Text('Riwayat dihapus'), duration: Duration(seconds: 2)));
+                },
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.system_update_rounded, color: archiveAccentColor),
                 title: const Text('Cek update', style: TextStyle(color: Colors.white)),
                 subtitle: Text('Aplikasi $_appVersion · NewPipeExtractor $_extractorVersion',

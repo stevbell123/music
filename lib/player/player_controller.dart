@@ -6,9 +6,11 @@ import 'package:just_audio_background/just_audio_background.dart';
 import 'package:palette_generator/palette_generator.dart';
 
 import '../core/theme/app_theme.dart';
+import '../models/play_entry.dart';
 import '../models/song.dart';
 import '../services/library_storage.dart';
 import '../services/metadata_service.dart';
+import '../services/recommendation_service.dart';
 import '../services/youtube_source.dart';
 
 /// Satu sumber kebenaran untuk pemutar, favorit, dan pengaturan kualitas.
@@ -21,11 +23,13 @@ class PlayerController extends ChangeNotifier {
     required LibraryStorage storage,
   })  : _source = source,
         _metadata = metadata,
-        _storage = storage;
+        _storage = storage,
+        _reco = RecommendationService(source, storage);
 
   final YoutubeSource _source;
   final MetadataService _metadata;
   final LibraryStorage _storage;
+  final RecommendationService _reco;
 
   final AudioPlayer player = AudioPlayer();
   final ConcatenatingAudioSource _queue =
@@ -40,6 +44,12 @@ class PlayerController extends ChangeNotifier {
   AudioQuality _quality = AudioQuality.high;
   bool _disposed = false;
 
+  /// Riwayat putar, diurutkan dari yang terakhir diputar.
+  List<PlayEntry> _history = [];
+  List<Song> _recommendations = [];
+  bool _recoLoading = false;
+  bool _recoLoaded = false;
+
   Song? get currentSong => _currentSong;
 
   /// Contoh: "opus · 132 kbps". Null kalau belum diketahui.
@@ -52,6 +62,24 @@ class PlayerController extends ChangeNotifier {
   MetadataService get metadata => _metadata;
   YoutubeSource get source => _source;
 
+  LibraryStorage get storage => _storage;
+
+  /// Lagu yang baru diputar (unik, terbaru dulu).
+  List<Song> recentSongs({int limit = 6}) =>
+      _history.take(limit).map((e) => e.song).toList();
+
+  /// Lagu yang paling sering diputar (minimal 2x).
+  List<Song> topSongs({int limit = 10}) {
+    final list = _history.where((e) => e.count >= 2).toList()
+      ..sort((a, b) => b.count.compareTo(a.count));
+    return list.take(limit).map((e) => e.song).toList();
+  }
+
+  List<String> get topArtists => RecommendationService.topArtists(_history);
+  List<Song> get recommendations => List.unmodifiable(_recommendations);
+  bool get recoLoading => _recoLoading;
+  bool get hasHistory => _history.isNotEmpty;
+
   bool get isCurrentFavorite =>
       _currentSong != null && _favorites.contains(_currentSong);
   bool isFavorite(Song song) => _favorites.contains(song);
@@ -61,7 +89,45 @@ class PlayerController extends ChangeNotifier {
     player.sequenceStateStream.listen(_onSequenceState);
     _favorites = await _storage.loadFavorites();
     _quality = await _storage.loadQuality();
+    _history = await _storage.loadHistory();
     _notify();
+  }
+
+  /// Muat rekomendasi (dari cache harian kalau ada).
+  Future<void> loadRecommendations({bool force = false}) async {
+    if (_recoLoading || (_recoLoaded && !force)) return;
+    _recoLoading = true;
+    _notify();
+    try {
+      _recommendations = await _reco.recommend(_history, forceRefresh: force);
+      _recoLoaded = true;
+    } catch (_) {
+      // Biarkan daftar lama; layar menampilkan status kosong.
+    } finally {
+      _recoLoading = false;
+      _notify();
+    }
+  }
+
+  Future<void> clearHistory() async {
+    _history = [];
+    _recommendations = [];
+    _recoLoaded = false;
+    _notify();
+    await _storage.saveHistory(_history);
+    await _storage.saveRecoCache({});
+    loadRecommendations();
+  }
+
+  Future<void> _recordPlay(Song song) async {
+    final index = _history.indexWhere((e) => e.song == song);
+    final entry = index == -1
+        ? PlayEntry(song: song, count: 1, lastPlayed: DateTime.now())
+        : _history[index].played(song);
+    if (index != -1) _history.removeAt(index);
+    _history.insert(0, entry);
+    _notify();
+    await _storage.saveHistory(_history);
   }
 
   void _onSequenceState(SequenceState? state) {
@@ -137,6 +203,7 @@ class PlayerController extends ChangeNotifier {
       await _queue.add(source);
       await player.seek(Duration.zero, index: _queue.length - 1);
       player.play();
+      await _recordPlay(resolved);
 
       // Lengkapi data favorit lama dengan videoId & cover.
       final favIndex = _favorites.indexOf(song);
