@@ -1,246 +1,193 @@
 import 'package:flutter/material.dart';
 
 import '../core/theme/app_theme.dart';
-import '../models/song.dart';
 import '../player/player_controller.dart';
-import '../services/library_storage.dart';
-import 'liked_songs_screen.dart';
+import '../widgets/cover_image.dart';
+import '../widgets/song_actions.dart';
+import 'import_screen.dart';
+import 'recap_screen.dart';
+import 'song_list_screen.dart';
 
-class LibraryScreen extends StatefulWidget {
+/// Koleksi: Lagu yang Disukai, playlist, impor Spotify, rekap mingguan.
+class LibraryScreen extends StatelessWidget {
   final PlayerController controller;
-  final ValueChanged<Song> onPlaySong;
-  const LibraryScreen({super.key, required this.controller, required this.onPlaySong});
+  final ValueChanged<Object> onError;
+  const LibraryScreen({super.key, required this.controller, required this.onError});
 
-  @override
-  State<LibraryScreen> createState() => _LibraryScreenState();
-}
+  void _open(BuildContext context, Widget page) =>
+      Navigator.push(context, MaterialPageRoute(builder: (_) => page));
 
-class _LibraryScreenState extends State<LibraryScreen> {
-  final LibraryStorage _storage = LibraryStorage();
-  final TextEditingController _playlistName = TextEditingController();
-  Map<String, List<String>> _playlists = {};
-  String _activeChip = "Playlist";
-
-  @override
-  void initState() {
-    super.initState();
-    _loadPlaylists();
-  }
-
-  @override
-  void dispose() {
-    _playlistName.dispose();
-    super.dispose();
-  }
-
-  Future<void> _loadPlaylists() async {
-    final data = await _storage.loadPlaylists();
-    if (mounted) setState(() => _playlists = data);
-  }
-
-  Future<void> _createPlaylist(String name) async {
-    name = name.trim();
-    if (name.isEmpty || _playlists.containsKey(name)) return;
-    setState(() => _playlists[name] = []);
-    await _storage.savePlaylists(_playlists);
-  }
-
-  void _showCreateDialog() {
-    showDialog(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: const Color(0xFF282828),
-        title: const Text("Nama Playlist", style: TextStyle(color: Colors.white)),
-        content: TextField(
-          controller: _playlistName,
-          autofocus: true,
-          style: const TextStyle(color: Colors.white),
-          decoration: const InputDecoration(
-              hintText: "Nama...", hintStyle: TextStyle(color: Colors.white30)),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text("Batal", style: TextStyle(color: Colors.white70)),
-          ),
-          TextButton(
-            onPressed: () {
-              _createPlaylist(_playlistName.text);
-              _playlistName.clear();
-              Navigator.pop(dialogContext);
-            },
-            child: const Text("Buat", style: TextStyle(color: archiveAccentColor)),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _comingSoon(String text) {
-    ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(text), duration: const Duration(seconds: 1)));
+  Future<void> _create(BuildContext context) async {
+    final name = await askText(context, 'Nama playlist', 'Playlist saya');
+    if (name == null) return;
+    final created = await controller.createPlaylist(name);
+    if (context.mounted) {
+      _open(context, SongListScreen(controller: controller, playlistName: created, onError: onError));
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     return SafeArea(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-            child: Row(
-              children: [
-                const CircleAvatar(
-                  radius: 18,
-                  backgroundColor: archiveAccentColor,
-                  child: Text("AM",
-                      style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold, fontSize: 14)),
+      child: ListenableBuilder(
+        listenable: controller,
+        builder: (context, _) {
+          final names = controller.playlistNames;
+          return ListView(
+            padding: const EdgeInsets.only(bottom: 100),
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 8, 8),
+                child: Row(
+                  children: [
+                    const Expanded(
+                      child: Text('Koleksi Kamu',
+                          style: TextStyle(
+                              fontSize: 24, fontWeight: FontWeight.bold, color: Colors.white)),
+                    ),
+                    IconButton(
+                      tooltip: 'Buat playlist',
+                      icon: const Icon(Icons.add_rounded, color: Colors.white, size: 28),
+                      onPressed: () => _create(context),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 12),
-                const Text("Koleksi Kamu",
-                    style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Colors.white)),
-                const Spacer(),
-                IconButton(
-                  icon: const Icon(Icons.add, color: Colors.white, size: 28),
-                  onPressed: _showCreateDialog,
+              ),
+              // Dua kartu fitur khas ArchiveMusic
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _FeatureCard(
+                        icon: Icons.auto_graph_rounded,
+                        title: 'Rekap Mingguan',
+                        subtitle: 'Lihat & bagikan',
+                        colors: const [Color(0xFF00838F), Color(0xFF4A148C)],
+                        onTap: () => _open(context, RecapScreen(controller: controller)),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _FeatureCard(
+                        icon: Icons.swap_horiz_rounded,
+                        title: 'Impor Spotify',
+                        subtitle: 'Pindahkan playlist',
+                        colors: const [Color(0xFF1DB954), Color(0xFF0D5C2B)],
+                        onTap: () => _open(context, ImportScreen(controller: controller)),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: Row(
-              children: [
-                _chip("Playlist"),
-                const SizedBox(width: 10),
-                _chip("Album"),
-                const SizedBox(width: 10),
-                _chip("Artis"),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: Row(
-              children: [
-                GestureDetector(
-                  onTap: () => _comingSoon("Fitur mengurutkan segera hadir!"),
-                  child: const Row(
-                    children: [
-                      Icon(Icons.swap_vert_rounded, color: Colors.white70, size: 20),
-                      SizedBox(width: 8),
-                      Text("Terakhir", style: TextStyle(color: Colors.white70, fontSize: 14)),
-                    ],
+              ),
+              _tile(
+                leading: Container(
+                  width: 56,
+                  height: 56,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                        colors: [archiveAccentColor, Colors.blueAccent.shade700]),
+                    borderRadius: BorderRadius.circular(6),
                   ),
+                  child: const Icon(Icons.favorite_rounded, color: Colors.white),
                 ),
-                const Spacer(),
-                GestureDetector(
-                  onTap: () => _comingSoon("Tampilan Grid segera hadir!"),
-                  child: const Icon(Icons.grid_view_rounded, color: Colors.white70, size: 20),
+                title: 'Lagu yang Disukai',
+                subtitle: 'Playlist · ${controller.favorites.length} lagu',
+                onTap: () =>
+                    _open(context, SongListScreen(controller: controller, onError: onError)),
+              ),
+              ...names.map((name) {
+                final songs = controller.playlist(name);
+                final cover = songs.where((s) => s.artUrl != null).firstOrNull;
+                return _tile(
+                  leading: cover == null
+                      ? Container(
+                          width: 56,
+                          height: 56,
+                          decoration: BoxDecoration(
+                              color: const Color(0xFF282828),
+                              borderRadius: BorderRadius.circular(6)),
+                          child: const Icon(Icons.queue_music_rounded, color: Colors.white54),
+                        )
+                      : CoverImage(url: cover.artUrl, fallbackTitle: name, size: 56),
+                  title: name,
+                  subtitle: 'Playlist · ${songs.length} lagu',
+                  onTap: () => _open(context,
+                      SongListScreen(controller: controller, playlistName: name, onError: onError)),
+                );
+              }),
+              if (names.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Text(
+                      'Belum ada playlist. Ketuk + untuk membuat, atau impor dari Spotify.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Colors.white38)),
                 ),
-              ],
-            ),
-          ),
-          Expanded(child: _buildContent()),
-        ],
+            ],
+          );
+        },
       ),
     );
   }
 
-  Widget _buildContent() {
-    if (_activeChip == "Album") {
-      return const Center(
-          child: Text("Belum ada album yang disimpan.",
-              style: TextStyle(color: Colors.white54, fontSize: 16)));
-    }
-    if (_activeChip == "Artis") {
-      return const Center(
-          child: Text("Belum ada artis yang diikuti.",
-              style: TextStyle(color: Colors.white54, fontSize: 16)));
-    }
+  Widget _tile({
+    required Widget leading,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+  }) {
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      leading: leading,
+      title: Text(title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w500)),
+      subtitle: Text(subtitle, style: const TextStyle(color: Colors.white54, fontSize: 13)),
+      onTap: onTap,
+    );
+  }
+}
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(8, 0, 8, 90),
-      children: [
-        ListenableBuilder(
-          listenable: widget.controller,
-          builder: (context, _) => ListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            leading: Container(
-              width: 60,
-              height: 60,
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [archiveAccentColor, Colors.blueAccent],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: const Icon(Icons.favorite, color: Colors.white, size: 28),
-            ),
-            title: const Text("Lagu yang Disukai",
-                style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w500)),
-            subtitle: Row(
+class _FeatureCard extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final List<Color> colors;
+  final VoidCallback onTap;
+  const _FeatureCard({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.colors,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      borderRadius: BorderRadius.circular(10),
+      clipBehavior: Clip.antiAlias,
+      child: Ink(
+        decoration: BoxDecoration(gradient: LinearGradient(colors: colors)),
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(Icons.push_pin, color: archiveAccentColor, size: 14),
-                const SizedBox(width: 4),
-                Text("Playlist • ${widget.controller.favorites.length} lagu",
-                    style: const TextStyle(color: Colors.white70, fontSize: 13)),
+                Icon(icon, color: Colors.white, size: 26),
+                const SizedBox(height: 14),
+                Text(title,
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                Text(subtitle,
+                    style: TextStyle(color: Colors.white.withValues(alpha: 0.75), fontSize: 12)),
               ],
-            ),
-            onTap: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => LikedSongsScreen(
-                    controller: widget.controller, onPlaySong: widget.onPlaySong),
-              ),
             ),
           ),
         ),
-        if (_playlists.isEmpty)
-          const Padding(
-            padding: EdgeInsets.all(20),
-            child: Center(
-                child: Text("Belum ada playlist buatanmu.",
-                    style: TextStyle(color: Colors.white30))),
-          )
-        else
-          ..._playlists.keys.map((name) => ListTile(
-                contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                leading: Container(
-                  width: 60,
-                  height: 60,
-                  color: Colors.grey[850],
-                  child: const Icon(Icons.music_note, color: Colors.white54, size: 30),
-                ),
-                title: Text(name,
-                    style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w500)),
-                subtitle: const Text("Playlist • ArchiveMusic",
-                    style: TextStyle(color: Colors.white70, fontSize: 13)),
-              )),
-      ],
-    );
-  }
-
-  Widget _chip(String label) {
-    final active = _activeChip == label;
-    return GestureDetector(
-      onTap: () => setState(() => _activeChip = label),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        decoration: BoxDecoration(
-          color: active ? archiveAccentColor : Colors.transparent,
-          border: Border.all(color: active ? archiveAccentColor : Colors.white30),
-          borderRadius: BorderRadius.circular(20),
-        ),
-        child: Text(label,
-            style: TextStyle(
-              color: active ? Colors.black : Colors.white,
-              fontSize: 13,
-              fontWeight: active ? FontWeight.bold : FontWeight.normal,
-            )),
       ),
     );
   }

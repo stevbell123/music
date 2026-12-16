@@ -57,6 +57,15 @@ class _MainShellState extends State<MainShell> {
   }
 
   Future<void> _playSong(Song song) => _guard(() => _c.playSong(song));
+  Future<void> _playAll(List<Song> songs) => _guard(() => _c.playList(songs, shuffle: true));
+
+  void _showError(Object e) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(e.toString()),
+      backgroundColor: Colors.redAccent,
+      duration: const Duration(seconds: 5),
+    ));
+  }
 
   /// Dari kartu kategori di Beranda: pindah ke tab Cari lalu cari.
   void _browse(String query) {
@@ -96,11 +105,12 @@ class _MainShellState extends State<MainShell> {
               HomeScreen(
                 controller: _c,
                 onPlaySong: _playSong,
+                onPlayAll: _playAll,
                 onBrowse: _browse,
                 onOpenSettings: _openSettings,
               ),
               SearchScreen(key: _searchKey, controller: _c, onPlaySong: _playSong),
-              LibraryScreen(controller: _c, onPlaySong: _playSong),
+              LibraryScreen(controller: _c, onError: _showError),
             ],
           ),
           Positioned(

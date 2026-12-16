@@ -14,52 +14,112 @@ String cleanTitle(String title) => title
 String placeholderArt(String title) =>
     'https://ui-avatars.com/api/?name=${Uri.encodeComponent(title)}&background=000&color=00E5FF&size=512';
 
-/// Lirik dari LRCLIB, cadangan lyrics.ovh.
+class LyricLine {
+  final Duration time;
+  final String text;
+  const LyricLine(this.time, this.text);
+}
+
+/// Lirik biasa + (kalau ada) lirik bertimestamp untuk mode karaoke.
+class Lyrics {
+  final String plain;
+  final List<LyricLine>? synced;
+  const Lyrics(this.plain, {this.synced});
+
+  bool get hasSynced => synced != null && synced!.isNotEmpty;
+
+  static const notFound = Lyrics('Maaf, lirik tidak ditemukan.');
+
+  /// Format LRC: "[01:23.45] teks". Satu baris bisa punya beberapa waktu.
+  static List<LyricLine>? parseLrc(String? lrc) {
+    if (lrc == null || lrc.trim().isEmpty) return null;
+    final tag = RegExp(r'\[(\d+):(\d+)(?:[.:](\d+))?\]');
+    final lines = <LyricLine>[];
+    for (final raw in lrc.split('\n')) {
+      final matches = tag.allMatches(raw).toList();
+      if (matches.isEmpty) continue;
+      final text = raw.substring(matches.last.end).trim();
+      for (final m in matches) {
+        final frac = m.group(3) ?? '0';
+        final ms = int.parse(frac.padRight(3, '0').substring(0, 3));
+        lines.add(LyricLine(
+          Duration(
+            minutes: int.parse(m.group(1)!),
+            seconds: int.parse(m.group(2)!),
+            milliseconds: ms,
+          ),
+          text,
+        ));
+      }
+    }
+    lines.sort((a, b) => a.time.compareTo(b.time));
+    return lines.isEmpty ? null : lines;
+  }
+}
+
+/// Lirik dari LRCLIB (dengan versi sinkron), cadangan lyrics.ovh.
 class MetadataService {
   final http.Client _client;
   MetadataService({http.Client? client}) : _client = client ?? http.Client();
 
-  Future<String> lyrics(String title, String artist) async {
+  Lyrics? _fromLrclib(dynamic json) {
+    if (json is! Map) return null;
+    final plain = json['plainLyrics'];
+    final synced = Lyrics.parseLrc(json['syncedLyrics'] as String?);
+    if ((plain is String && plain.isNotEmpty) || synced != null) {
+      return Lyrics(
+        plain is String && plain.isNotEmpty
+            ? plain
+            : synced!.map((l) => l.text).join('\n'),
+        synced: synced,
+      );
+    }
+    return null;
+  }
+
+  Future<Lyrics> lyrics(String title, String artist, {int? durationSec}) async {
     final clean = cleanTitle(title);
 
-    // 1. LRCLIB (pencocokan tepat judul + artis)
+    // 1. LRCLIB pencocokan tepat (judul + artis + durasi)
     try {
-      final url = Uri.parse('https://lrclib.net/api/get').replace(
-          queryParameters: {'track_name': clean, 'artist_name': artist});
-      final response =
-          await _client.get(url).timeout(const Duration(seconds: 6));
+      final params = {'track_name': clean, 'artist_name': artist};
+      if (durationSec != null && durationSec > 0) params['duration'] = '$durationSec';
+      final url = Uri.parse('https://lrclib.net/api/get').replace(queryParameters: params);
+      final response = await _client.get(url).timeout(const Duration(seconds: 6));
       if (response.statusCode == 200) {
-        final plain = jsonDecode(response.body)['plainLyrics'];
-        if (plain is String && plain.isNotEmpty) return plain;
+        final result = _fromLrclib(jsonDecode(response.body));
+        if (result != null) return result;
       }
     } catch (_) {}
 
-    // 2. LRCLIB (pencarian bebas)
+    // 2. LRCLIB pencarian bebas, utamakan yang punya lirik sinkron
     try {
       final url = Uri.parse('https://lrclib.net/api/search')
           .replace(queryParameters: {'q': '$clean $artist'});
-      final response =
-          await _client.get(url).timeout(const Duration(seconds: 6));
+      final response = await _client.get(url).timeout(const Duration(seconds: 6));
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body) as List?;
-        if (data != null && data.isNotEmpty && data[0]['plainLyrics'] != null) {
-          return data[0]['plainLyrics'] as String;
+        if (data != null && data.isNotEmpty) {
+          final withSynced = data.firstWhere(
+              (e) => e is Map && e['syncedLyrics'] != null,
+              orElse: () => data.first);
+          final result = _fromLrclib(withSynced);
+          if (result != null) return result;
         }
       }
     } catch (_) {}
 
-    // 3. lyrics.ovh
+    // 3. lyrics.ovh (tanpa sinkron)
     try {
       final url = Uri.parse(
           'https://api.lyrics.ovh/v1/${Uri.encodeComponent(artist)}/${Uri.encodeComponent(clean)}');
-      final response =
-          await _client.get(url).timeout(const Duration(seconds: 6));
+      final response = await _client.get(url).timeout(const Duration(seconds: 6));
       if (response.statusCode == 200) {
         final lyrics = jsonDecode(response.body)['lyrics'];
-        if (lyrics is String) return lyrics;
+        if (lyrics is String) return Lyrics(lyrics);
       }
     } catch (_) {}
 
-    return 'Maaf, lirik tidak ditemukan.';
+    return Lyrics.notFound;
   }
 }

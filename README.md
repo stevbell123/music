@@ -15,8 +15,13 @@
 * 🚫 **Bebas iklan & tanpa pelacakan.**
 * 🎧 **Kualitas audio otomatis:** Wi-Fi pakai Tinggi (±130 kbps), data seluler pakai Seimbang (Opus ±70 kbps, ±30 MB/jam). Bisa juga dipilih manual, termasuk Hemat (±50 kbps).
 * 🎬 **Splash & ikon sendiri:** logo equalizer yang bergerak saat aplikasi dibuka.
-* ❤️ **Lagu yang Disukai** tersimpan di HP.
-* 📝 **Lirik otomatis** dari LRCLIB.
+* ❤️ **Lagu yang Disukai & playlist sendiri**, antrean, "putar berikutnya", shuffle.
+* 🔁 **Impor playlist Spotify** lewat link publik atau file CSV (exportify.app), otomatis dicocokkan ke YouTube Music.
+* 🕰️ **Kapsul Waktu**: "sebulan lalu kamu sering dengar ini".
+* 📊 **Rekap Mingguan**: total menit, lagu & artis teratas, tipe pendengar (mis. 🦉 Burung Hantu), bisa dibagikan sebagai gambar.
+* 🌗 **Mood Otomatis**: Beranda berubah sesuai jam (Semangat Pagi, Fokus Siang, Santai Sore, Malam Santai, Galau Tengah Malam).
+* 🌙 **Sleep timer** dengan fade out pelan.
+* 🎤 **Lirik karaoke** yang menyala mengikuti lagu (LRCLIB), ketuk baris untuk lompat.
 * 🎨 **Warna dinamis** dari cover album dan mini player bergaya neon.
 * 🔔 **Notifikasi update**: aplikasi mengecek GitHub Releases saat dibuka.
 * 🧪 **Tes sumber audio** di menu Pengaturan untuk mengecek apakah ekstraksi berjalan di HP.
