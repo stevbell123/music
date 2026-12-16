@@ -62,9 +62,11 @@ class LibraryStorage {
 
   Future<AudioQuality> loadQuality() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_qualityKey) == 'saver'
-        ? AudioQuality.saver
-        : AudioQuality.high;
+    final name = prefs.getString(_qualityKey);
+    return AudioQuality.values.firstWhere(
+      (q) => q.name == name,
+      orElse: () => AudioQuality.auto,
+    );
   }
 
   Future<void> saveQuality(AudioQuality quality) async {

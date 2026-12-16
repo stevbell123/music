@@ -14,7 +14,8 @@ Aplikasi streaming musik Flutter mirip Spotify tanpa iklan. Tujuan: **proyek por
 ## Keputusan yang sudah disepakati
 - Proyek portofolio, Android saja, tidak dirilis ke Play Store. Tanpa server dan tanpa API key.
 - Kalau YouTube berubah: naikkan versi NewPipeExtractor, push ke main, APK baru otomatis.
-- Kualitas audio: Tinggi (bitrate tertinggi, ±130 kbps) atau Hemat (terendah, ±50 kbps), disimpan di SharedPreferences.
+- Kualitas audio: Otomatis (default; Wi-Fi = Tinggi, jaringan berbayar = Seimbang, dicek lewat `isMetered` di bridge), Tinggi (bitrate tertinggi), Seimbang (paling dekat 70 kbps, utamakan Opus), Hemat (terendah). Disimpan di SharedPreferences.
+- Identitas visual: logo 5 batang equalizer (tengah putih, lainnya cyan #00E5FF) di atas garis "rak arsip", latar #0A0A0A. Vektor di `res/drawable/ic_logo_bars.xml`, dipakai untuk adaptive icon, splash native (Android 12+ di values-v31), dan intro animasi Flutter (`lib/screens/splash_screen.dart`). Tagline: "Dengar tanpa jeda."
 
 ## Status
 - Langkah 1 (refactor) dan langkah 2 (sumber NewPipe + halaman hasil pencarian) sudah dikerjakan di branch `refactor/struktur-dan-bugfix` (PR #1).

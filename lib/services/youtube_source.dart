@@ -2,7 +2,8 @@ import 'package:flutter/services.dart';
 
 import '../models/song.dart';
 
-enum AudioQuality { high, saver }
+/// [auto]: Wi-Fi = Tinggi, data seluler = Seimbang.
+enum AudioQuality { auto, high, balanced, saver }
 
 /// Hasil resolve link audio untuk satu lagu.
 class ResolvedStream {
@@ -61,7 +62,11 @@ class YoutubeSource {
     try {
       final m = await _channel.invokeMapMethod<String, dynamic>('stream', {
         'videoId': id,
-        'quality': quality == AudioQuality.saver ? 'saver' : 'high',
+        'quality': switch (quality) {
+          AudioQuality.saver => 'saver',
+          AudioQuality.balanced => 'balanced',
+          _ => 'high',
+        },
       });
       if (m == null) throw const SourceException('Respons kosong');
       final ua = m['userAgent'] as String?;
@@ -82,6 +87,15 @@ class YoutubeSource {
     } on MissingPluginException {
       throw const SourceException(
           'Sumber YouTube hanya tersedia di aplikasi Android.');
+    }
+  }
+
+  /// True kalau koneksi berbayar (data seluler / hotspot).
+  Future<bool> isMetered() async {
+    try {
+      return await _channel.invokeMethod<bool>('isMetered') ?? true;
+    } catch (_) {
+      return true;
     }
   }
 

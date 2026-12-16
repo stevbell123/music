@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Splash Android 12+ (SplashScreen API bawaan sistem) -->
+    <style name="LaunchTheme" parent="@android:style/Theme.Black.NoTitleBar">
+        <item name="android:windowSplashScreenBackground">@color/am_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_logo_bars</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/am_background</item>
+        <item name="android:windowBackground">@color/am_background</item>
+    </style>
+    <style name="NormalTheme" parent="@android:style/Theme.Black.NoTitleBar">
+        <item name="android:windowBackground">@color/am_background</item>
+    </style>
+</resources>

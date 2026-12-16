@@ -13,7 +13,8 @@
 * 🔎 **Pencarian YouTube Music** dengan daftar hasil, riwayat pencarian, dan kategori (Pop Indonesia, Galau, K-Pop, Lo-fi, dll).
 * ✨ **Rekomendasi pribadi** dari artis yang paling sering kamu dengar, plus "Baru diputar" dan "Sering kamu dengar" di Beranda. Semua dihitung di HP, tanpa akun.
 * 🚫 **Bebas iklan & tanpa pelacakan.**
-* 🎧 **Pilihan kualitas audio:** Tinggi (±130 kbps) atau Hemat kuota (±50 kbps).
+* 🎧 **Kualitas audio otomatis:** Wi-Fi pakai Tinggi (±130 kbps), data seluler pakai Seimbang (Opus ±70 kbps, ±30 MB/jam). Bisa juga dipilih manual, termasuk Hemat (±50 kbps).
+* 🎬 **Splash & ikon sendiri:** logo equalizer yang bergerak saat aplikasi dibuka.
 * ❤️ **Lagu yang Disukai** tersimpan di HP.
 * 📝 **Lirik otomatis** dari LRCLIB.
 * 🎨 **Warna dinamis** dari cover album dan mini player bergaya neon.
@@ -25,6 +26,7 @@
 | Kualitas | Bitrate | Per lagu (±3,5 menit) | Per jam |
 |---|---|---|---|
 | Tinggi | ±130 kbps (Opus/AAC) | ±3,5–4 MB | ±55–60 MB |
+| Seimbang | ±70 kbps (Opus) | ±1,8 MB | ±30 MB |
 | Hemat kuota | ±50 kbps | ±1,3 MB | ±22–25 MB |
 
 ---
