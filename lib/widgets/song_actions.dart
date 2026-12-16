@@ -101,7 +101,7 @@ Future<void> showAddToPlaylist(
                   height: 44,
                   decoration: BoxDecoration(
                       color: Colors.white10, borderRadius: BorderRadius.circular(6)),
-                  child: const Icon(Icons.add_rounded, color: archiveAccentColor),
+                  child: Icon(Icons.add_rounded, color: context.accent),
                 ),
                 title: const Text('Playlist baru', style: TextStyle(color: Colors.white)),
                 onTap: () async {
@@ -167,7 +167,7 @@ Future<String?> askText(BuildContext context, String title, String hint,
             final v = controller.text.trim();
             Navigator.pop(dialogContext, v.isEmpty ? null : v);
           },
-          child: const Text('Simpan', style: TextStyle(color: archiveAccentColor)),
+          child: Text('Simpan', style: TextStyle(color: context.accent)),
         ),
       ],
     ),

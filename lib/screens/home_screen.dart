@@ -68,7 +68,7 @@ class _HomeScreenState extends State<HomeScreen> {
           final reco = _c.recommendations;
 
           return RefreshIndicator(
-            color: archiveAccentColor,
+            color: context.accent,
             backgroundColor: const Color(0xFF1E1E1E),
             onRefresh: _refresh,
             child: ListView(
@@ -121,8 +121,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     subtitle: _capsule!.subtitle,
                     action: IconButton(
                       tooltip: 'Putar semua',
-                      icon: const Icon(Icons.play_circle_fill_rounded,
-                          color: archiveAccentColor, size: 32),
+                      icon: Icon(Icons.play_circle_fill_rounded,
+                          color: context.accent, size: 32),
                       onPressed: () => widget.onPlayAll(_capsule!.songs),
                     ),
                   ),
@@ -189,7 +189,7 @@ class _HomeScreenState extends State<HomeScreen> {
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               gradient: LinearGradient(
-                colors: [archiveAccentColor, Colors.blueAccent.shade400],
+                colors: [context.accent, Colors.blueAccent.shade400],
               ),
             ),
             child: const Icon(Icons.graphic_eq_rounded, color: Colors.black, size: 20),

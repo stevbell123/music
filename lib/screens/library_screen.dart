@@ -86,7 +86,7 @@ class LibraryScreen extends StatelessWidget {
                   height: 56,
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
-                        colors: [archiveAccentColor, Colors.blueAccent.shade700]),
+                        colors: [context.accent, Colors.blueAccent.shade700]),
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: const Icon(Icons.favorite_rounded, color: Colors.white),

@@ -5,6 +5,7 @@ import '../core/theme/app_theme.dart';
 import '../models/song.dart';
 import '../player/player_controller.dart';
 import '../services/update_service.dart';
+import '../widgets/ambient_background.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/settings_sheet.dart';
 import '../widgets/update_dialog.dart';
@@ -96,7 +97,10 @@ class _MainShellState extends State<MainShell> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: Stack(
+      body: AmbientBackground(
+        colors: _c.themeColors,
+        reach: 0.55,
+        child: Stack(
         children: [
           // IndexedStack menjaga state tiap tab (hasil pencarian, scroll, dll).
           IndexedStack(
@@ -121,9 +125,10 @@ class _MainShellState extends State<MainShell> {
           ),
         ],
       ),
+      ),
       bottomNavigationBar: BottomNavigationBar(
-        backgroundColor: const Color(0xFF0A0A0A),
-        selectedItemColor: archiveAccentColor,
+        backgroundColor: Colors.black.withValues(alpha: 0.92),
+        selectedItemColor: context.accent,
         unselectedItemColor: Colors.white54,
         currentIndex: _currentIndex,
         onTap: (i) => setState(() => _currentIndex = i),

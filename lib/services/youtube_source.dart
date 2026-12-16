@@ -3,7 +3,8 @@ import 'package:flutter/services.dart';
 import '../models/song.dart';
 
 /// [auto]: Wi-Fi = Tinggi, data seluler = Seimbang.
-enum AudioQuality { auto, high, balanced, saver }
+/// [compat]: dipakai otomatis saat coba ulang (M4A/AAC, paling kompatibel).
+enum AudioQuality { auto, high, balanced, saver, compat }
 
 /// Hasil resolve link audio untuk satu lagu.
 class ResolvedStream {
@@ -65,6 +66,7 @@ class YoutubeSource {
         'quality': switch (quality) {
           AudioQuality.saver => 'saver',
           AudioQuality.balanced => 'balanced',
+          AudioQuality.compat => 'compat',
           _ => 'high',
         },
       });

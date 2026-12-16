@@ -176,6 +176,10 @@ final class YoutubeBridge implements MethodChannel.MethodCallHandler {
                 case "saver":
                     if (a.getAverageBitrate() < chosen.getAverageBitrate()) chosen = a;
                     break;
+                case "compat":
+                    // M4A (AAC) dulu, bitrate tertinggi; paling aman untuk ExoPlayer.
+                    if (compatScore(a) > compatScore(chosen)) chosen = a;
+                    break;
                 case "balanced":
                     // Target ±70 kbps; Opus lebih diutamakan karena paling efisien.
                     if (balancedScore(a) < balancedScore(chosen)) chosen = a;
@@ -202,6 +206,13 @@ final class YoutubeBridge implements MethodChannel.MethodCallHandler {
                     YoutubeParsingHelper.getVisionOsUserAgent(NewPipe.getPreferredLocalization()));
         }
         return map;
+    }
+
+    private static int compatScore(AudioStream a) {
+        final boolean m4a = a.getFormat() != null
+                && a.getFormat().getName() != null
+                && a.getFormat().getName().toLowerCase(Locale.ROOT).contains("m4a");
+        return (m4a ? 100000 : 0) + Math.max(a.getAverageBitrate(), 0);
     }
 
     /** Makin kecil makin cocok untuk mode Seimbang. */

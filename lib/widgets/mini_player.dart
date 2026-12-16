@@ -65,7 +65,7 @@ class MiniPlayer extends StatelessWidget {
                               ? Icons.favorite_rounded
                               : Icons.favorite_border_rounded,
                           color: controller.isCurrentFavorite
-                              ? archiveAccentColor
+                              ? context.accent
                               : Colors.white70,
                           size: 22,
                         ),

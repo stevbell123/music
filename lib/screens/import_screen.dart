@@ -7,6 +7,7 @@ import '../core/theme/app_theme.dart';
 import '../models/song.dart';
 import '../player/player_controller.dart';
 import '../services/spotify_import.dart';
+import '../widgets/ambient_background.dart';
 
 /// Impor playlist Spotify: tempel link publik atau pilih file CSV
 /// dari exportify.app, lalu tiap lagu dicocokkan ke YouTube Music.
@@ -124,8 +125,10 @@ class _ImportScreenState extends State<ImportScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFF121212),
+    return AmbientBackground(
+      colors: widget.controller.themeColors,
+      child: Scaffold(
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         foregroundColor: Colors.white,
@@ -141,6 +144,7 @@ class _ImportScreenState extends State<ImportScreen> {
             _Stage.done => _buildDone(),
           },
         ),
+      ),
       ),
     );
   }
@@ -242,7 +246,7 @@ class _ImportScreenState extends State<ImportScreen> {
             const Spacer(),
             FilledButton(
               style: FilledButton.styleFrom(
-                  backgroundColor: archiveAccentColor, foregroundColor: Colors.black),
+                  backgroundColor: context.accent, foregroundColor: Colors.black),
               onPressed: _startImport,
               child: const Text('Mulai impor', style: TextStyle(fontWeight: FontWeight.bold)),
             ),
@@ -264,7 +268,7 @@ class _ImportScreenState extends State<ImportScreen> {
             child: CircularProgressIndicator(
               value: total == 0 ? null : _done / total,
               strokeWidth: 8,
-              color: archiveAccentColor,
+              color: context.accent,
               backgroundColor: Colors.white12,
             ),
           ),
@@ -286,7 +290,7 @@ class _ImportScreenState extends State<ImportScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Icon(Icons.check_circle_rounded, color: archiveAccentColor, size: 56),
+        Icon(Icons.check_circle_rounded, color: context.accent, size: 56),
         const SizedBox(height: 12),
         Text('Selesai! "$_createdName" dibuat',
             style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
@@ -309,7 +313,7 @@ class _ImportScreenState extends State<ImportScreen> {
           width: double.infinity,
           child: FilledButton(
             style: FilledButton.styleFrom(
-                backgroundColor: archiveAccentColor, foregroundColor: Colors.black),
+                backgroundColor: context.accent, foregroundColor: Colors.black),
             onPressed: () => Navigator.pop(context),
             child: const Text('Lihat di Koleksi', style: TextStyle(fontWeight: FontWeight.bold)),
           ),

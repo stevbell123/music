@@ -49,8 +49,8 @@ class SongTile extends StatelessWidget {
                     decoration: BoxDecoration(
                         color: Colors.black54, borderRadius: BorderRadius.circular(6)),
                     padding: const EdgeInsets.all(14),
-                    child: const CircularProgressIndicator(
-                        strokeWidth: 2, color: archiveAccentColor),
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: context.accent),
                   ),
               ],
             ),
@@ -59,7 +59,7 @@ class SongTile extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                  color: playing ? archiveAccentColor : Colors.white,
+                  color: playing ? context.accent : Colors.white,
                   fontWeight: FontWeight.w500)),
           subtitle: Text(subtitle.isEmpty ? 'ArchiveMusic' : subtitle,
               maxLines: 1,
@@ -71,7 +71,7 @@ class SongTile extends StatelessWidget {
               IconButton(
                 visualDensity: VisualDensity.compact,
                 icon: Icon(fav ? Icons.favorite : Icons.favorite_border,
-                    size: 22, color: fav ? archiveAccentColor : Colors.white38),
+                    size: 22, color: fav ? context.accent : Colors.white38),
                 onPressed: () => controller.toggleFavorite(song),
               ),
               IconButton(

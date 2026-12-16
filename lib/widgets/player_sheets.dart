@@ -98,7 +98,7 @@ Future<void> showQueueSheet(BuildContext context, PlayerController c) {
                   title: Text(current.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: archiveAccentColor, fontWeight: FontWeight.w600)),
+                      style: TextStyle(color: context.accent, fontWeight: FontWeight.w600)),
                   subtitle: const Text('Sedang diputar',
                       style: TextStyle(color: Colors.white54, fontSize: 12)),
                 ),

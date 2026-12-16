@@ -125,15 +125,15 @@ class _SettingsSheetState extends State<SettingsSheet> {
               const Divider(color: Colors.white12),
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.network_check_rounded, color: archiveAccentColor),
+                leading: Icon(Icons.network_check_rounded, color: context.accent),
                 title: const Text('Tes sumber audio', style: TextStyle(color: Colors.white)),
                 subtitle: const Text('Cek apakah pencarian & audio YouTube jalan di HP ini',
                     style: TextStyle(color: Colors.white54, fontSize: 12)),
                 trailing: _testing
-                    ? const SizedBox(
+                    ? SizedBox(
                         width: 20,
                         height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: archiveAccentColor))
+                        child: CircularProgressIndicator(strokeWidth: 2, color: context.accent))
                     : null,
                 onTap: _testing ? null : _testSource,
               ),
@@ -148,7 +148,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
                 ),
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.history_toggle_off_rounded, color: archiveAccentColor),
+                leading: Icon(Icons.history_toggle_off_rounded, color: context.accent),
                 title: const Text('Hapus riwayat putar', style: TextStyle(color: Colors.white)),
                 subtitle: const Text('Rekomendasi akan dimulai dari awal',
                     style: TextStyle(color: Colors.white54, fontSize: 12)),
@@ -161,15 +161,15 @@ class _SettingsSheetState extends State<SettingsSheet> {
               ),
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.system_update_rounded, color: archiveAccentColor),
+                leading: Icon(Icons.system_update_rounded, color: context.accent),
                 title: const Text('Cek update', style: TextStyle(color: Colors.white)),
                 subtitle: Text('Aplikasi $_appVersion · NewPipeExtractor $_extractorVersion',
                     style: const TextStyle(color: Colors.white54, fontSize: 12)),
                 trailing: _checkingUpdate
-                    ? const SizedBox(
+                    ? SizedBox(
                         width: 20,
                         height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: archiveAccentColor))
+                        child: CircularProgressIndicator(strokeWidth: 2, color: context.accent))
                     : null,
                 onTap: _checkingUpdate ? null : _checkUpdate,
               ),
@@ -186,7 +186,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
       contentPadding: EdgeInsets.zero,
       leading: Icon(
         selected ? Icons.radio_button_checked : Icons.radio_button_unchecked,
-        color: selected ? archiveAccentColor : Colors.white54,
+        color: selected ? context.accent : Colors.white54,
       ),
       title: Text(title, style: const TextStyle(color: Colors.white)),
       subtitle: Text(subtitle, style: const TextStyle(color: Colors.white54, fontSize: 12)),
