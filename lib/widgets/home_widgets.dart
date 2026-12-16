@@ -70,17 +70,17 @@ class QuickTile extends StatelessWidget {
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                      color: playing ? archiveAccentColor : Colors.white,
+                      color: playing ? context.accent : Colors.white,
                       fontSize: 12.5,
                       fontWeight: FontWeight.w600)),
             ),
             if (loading)
-              const Padding(
+              Padding(
                 padding: EdgeInsets.only(right: 8),
                 child: SizedBox(
                     width: 14,
                     height: 14,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: archiveAccentColor)),
+                    child: CircularProgressIndicator(strokeWidth: 2, color: context.accent)),
               )
             else
               const SizedBox(width: 6),
@@ -127,8 +127,8 @@ class SongCard extends StatelessWidget {
                     child: Container(
                       width: 32,
                       height: 32,
-                      decoration: const BoxDecoration(
-                          color: archiveAccentColor, shape: BoxShape.circle),
+                      decoration: BoxDecoration(
+                          color: context.accent, shape: BoxShape.circle),
                       padding: const EdgeInsets.all(8),
                       child: loading
                           ? const CircularProgressIndicator(strokeWidth: 2, color: Colors.black)
@@ -142,7 +142,7 @@ class SongCard extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                    color: playing ? archiveAccentColor : Colors.white,
+                    color: playing ? context.accent : Colors.white,
                     fontWeight: FontWeight.w600,
                     fontSize: 13)),
             Text(song.artist,

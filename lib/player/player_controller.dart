@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -41,6 +42,18 @@ class PlayerController extends ChangeNotifier {
   final ConcatenatingAudioSource _queue =
       ConcatenatingAudioSource(children: []);
   final Random _random = Random();
+
+  /// Warna tema yang mengikuti cover lagu (dipakai MaterialApp & latar).
+  final ValueNotifier<AppColors> themeColors = ValueNotifier(AppColors.initial);
+
+  /// Setiap permintaan putar dapat nomor; yang terbaru yang menang.
+  int _loadToken = 0;
+
+  /// Link audio yang sudah disiapkan untuk lagu berikutnya.
+  final Map<String, (ResolvedStream, DateTime, AudioQuality)> _prefetched = {};
+
+  static const _resolveTimeout = Duration(seconds: 25);
+  static const _startTimeout = Duration(seconds: 15);
 
   Song? _currentSong;
   String? _currentStreamInfo;
@@ -95,7 +108,7 @@ class PlayerController extends ChangeNotifier {
       ? List.unmodifiable(_context)
       : List.unmodifiable(_context.sublist(min(_contextIndex + 1, _context.length)));
   bool get shuffleEnabled => _shuffle;
-  bool get canSkipNext => player.hasNext || upNext.isNotEmpty;
+  bool get canSkipNext => upNext.isNotEmpty;
 
   /// Lagu yang baru diputar (unik, terbaru dulu).
   List<Song> recentSongs({int limit = 6}) =>
@@ -129,6 +142,10 @@ class PlayerController extends ChangeNotifier {
     player.sequenceStateStream.listen(_onSequenceState);
     player.processingStateStream.listen((state) {
       if (state == ProcessingState.completed) _onCompleted();
+    });
+    // Link audio bisa kedaluwarsa/ditolak di tengah lagu: muat ulang sekali.
+    player.playbackEventStream.listen((_) {}, onError: (Object e, StackTrace st) {
+      _recoverFromError();
     });
     _favorites = await _storage.loadFavorites();
     _playlists = await _storage.loadPlaylists();
@@ -234,16 +251,22 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> _updatePalette(Song song) async {
-    Color color = archiveAccentColor;
+    Color dominant = archiveAccentColor;
+    Color vivid = archiveAccentColor;
     try {
       // Gambar diperkecil dulu supaya hitung warnanya ringan.
       final palette = await PaletteGenerator.fromImageProvider(
           ResizeImage(NetworkImage(song.artUrl!), width: 120));
-      color = palette.dominantColor?.color ?? archiveAccentColor;
+      dominant = palette.dominantColor?.color ?? archiveAccentColor;
+      vivid = palette.vibrantColor?.color ??
+          palette.lightVibrantColor?.color ??
+          palette.dominantColor?.color ??
+          archiveAccentColor;
     } catch (_) {}
     // Abaikan hasil kalau lagunya sudah ganti selama proses.
     if (_currentSong?.key != song.key) return;
-    _dominantColor = color;
+    _dominantColor = dominant;
+    themeColors.value = AppColors.fromCover(dominant: dominant, vivid: vivid);
     _notify();
   }
 
@@ -251,7 +274,7 @@ class PlayerController extends ChangeNotifier {
   /// antrean konteks (playlist), kecuali sleep timer minta berhenti.
   void _onCompleted() {
     if (sleepTimer.shouldStopBeforeNext()) return;
-    if (!player.hasNext && upNext.isNotEmpty) {
+    if (upNext.isNotEmpty) {
       _playContextAt(_contextIndex + 1).catchError((_) {});
     }
   }
@@ -261,7 +284,6 @@ class PlayerController extends ChangeNotifier {
   /// Putar satu lagu saja (mis. dari hasil pencarian). Antrean konteks
   /// diganti dengan lagu ini. Melempar [SourceException] kalau gagal.
   Future<void> playSong(Song song) async {
-    if (isLoading) return;
     _context = [song];
     _contextIndex = 0;
     await _load(song);
@@ -269,7 +291,7 @@ class PlayerController extends ChangeNotifier {
 
   /// Putar daftar lagu berurutan (playlist, favorit, mood).
   Future<void> playList(List<Song> songs, {int start = 0, bool shuffle = false}) async {
-    if (songs.isEmpty || isLoading) return;
+    if (songs.isEmpty) return;
     final list = List<Song>.from(songs);
     var startIndex = start.clamp(0, list.length - 1);
     if (shuffle) {
@@ -321,68 +343,160 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> skipNext() async {
-    if (player.hasNext) {
-      await player.seekToNext();
-    } else if (upNext.isNotEmpty) {
-      await _playContextAt(_contextIndex + 1);
-    }
+    if (upNext.isNotEmpty) await _playContextAt(_contextIndex + 1);
   }
 
   Future<void> skipPrevious() async {
-    if (player.position > const Duration(seconds: 3) || !player.hasPrevious) {
+    if (player.position > const Duration(seconds: 3) || _contextIndex <= 0) {
       await player.seek(Duration.zero);
     } else {
-      await player.seekToPrevious();
+      await _playContextAt(_contextIndex - 1);
     }
   }
 
+  /// Muat & putar lagu. Ketukan terbaru selalu menang (lagu yang masih
+  /// loading dibatalkan), ada batas waktu, dan kalau stream pertama macet
+  /// otomatis dicoba ulang dengan stream M4A yang paling kompatibel.
   Future<void> _load(Song song) async {
-    if (isLoading) return;
+    final token = ++_loadToken;
     _loadingKey = song.key;
     _notify();
     try {
       var target = song;
       // Lagu lama/impor tanpa videoId: cari dulu.
       if (target.videoId == null) {
-        final results = await _source.search(target.query);
+        final results = await _source.search(target.query).timeout(_resolveTimeout);
         if (results.isEmpty) {
           throw SourceException('Lagu "${song.title}" tidak ditemukan');
         }
         target = results.first;
       }
+      if (token != _loadToken) return;
 
-      final stream = await _source.resolve(target, await effectiveQuality());
-      final resolved = stream.song;
-      final info = stream.bitrateKbps > 0
-          ? '${stream.format} · ${stream.bitrateKbps} kbps'
-          : stream.format;
+      final quality = await effectiveQuality();
+      var stream = await _resolve(target, quality);
+      if (token != _loadToken) return;
 
-      final source = AudioSource.uri(
-        Uri.parse(stream.url),
-        headers: stream.headers.isEmpty ? null : stream.headers,
-        tag: MediaItem(
-          id: resolved.videoId!,
-          album: 'ArchiveMusic',
-          title: resolved.title,
-          artist: resolved.artist,
-          artUri: resolved.artUrl == null ? null : Uri.parse(resolved.artUrl!),
-          duration: resolved.durationSec == null
-              ? null
-              : Duration(seconds: resolved.durationSec!),
-          extras: {'videoId': resolved.videoId, 'streamInfo': info},
-        ),
-      );
-      await _queue.add(source);
-      await player.seek(Duration.zero, index: _queue.length - 1);
-      player.play();
-      await _recordPlay(resolved);
+      var started = await _startStream(stream, token);
+      if (!started && token == _loadToken) {
+        // Coba ulang dengan stream M4A (AAC) yang paling kompatibel.
+        _prefetched.remove(target.key);
+        stream = await _source.resolve(target, AudioQuality.compat).timeout(_resolveTimeout);
+        if (token != _loadToken) return;
+        started = await _startStream(stream, token);
+      }
+      if (token != _loadToken) return;
+      if (!started) {
+        throw SourceException('"${song.title}" gagal dimuat. Coba lagi atau pilih lagu lain.');
+      }
 
+      await _recordPlay(stream.song);
       // Lengkapi data lama (favorit/playlist) dengan videoId & cover.
-      if (song.videoId == null) await _upgradeSong(song, resolved);
+      if (song.videoId == null) await _upgradeSong(song, stream.song);
+      _prefetchNext();
+    } on TimeoutException {
+      if (token == _loadToken) {
+        throw SourceException('Koneksi lambat, "${song.title}" belum bisa dimuat. Coba lagi.');
+      }
     } finally {
-      _loadingKey = null;
-      _notify();
+      if (token == _loadToken) {
+        _loadingKey = null;
+        _notify();
+      }
     }
+  }
+
+  Future<ResolvedStream> _resolve(Song song, AudioQuality quality) async {
+    final cached = _prefetched.remove(song.key);
+    if (cached != null &&
+        cached.$3 == quality &&
+        DateTime.now().difference(cached.$2) < const Duration(hours: 1)) {
+      return cached.$1;
+    }
+    return _source.resolve(song, quality).timeout(_resolveTimeout);
+  }
+
+  /// Pasang stream ke pemutar lalu tunggu sampai benar-benar siap.
+  /// False kalau macet/ditolak dalam [_startTimeout].
+  Future<bool> _startStream(ResolvedStream stream, int token) async {
+    final resolved = stream.song;
+    final info = stream.bitrateKbps > 0
+        ? '${stream.format} · ${stream.bitrateKbps} kbps'
+        : stream.format;
+    final source = AudioSource.uri(
+      Uri.parse(stream.url),
+      headers: stream.headers.isEmpty ? null : stream.headers,
+      tag: MediaItem(
+        id: '${resolved.videoId}#$token',
+        album: 'ArchiveMusic',
+        title: resolved.title,
+        artist: resolved.artist,
+        artUri: resolved.artUrl == null ? null : Uri.parse(resolved.artUrl!),
+        duration: resolved.durationSec == null
+            ? null
+            : Duration(seconds: resolved.durationSec!),
+        extras: {'videoId': resolved.videoId, 'streamInfo': info},
+      ),
+    );
+    try {
+      await _queue.add(source);
+      await player.seek(Duration.zero, index: _queue.length - 1).timeout(_startTimeout);
+      if (token != _loadToken) return true;
+      player.play();
+      await player.processingStateStream
+          .firstWhere((s) => s == ProcessingState.ready || s == ProcessingState.completed)
+          .timeout(_startTimeout);
+      // Antrean internal dibuat ramping: link lama cepat kedaluwarsa.
+      if (_queue.length > 4) {
+        await _queue.removeRange(0, _queue.length - 2);
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  bool _recovering = false;
+  String? _lastRecoveredKey;
+  DateTime _lastRecoveredAt = DateTime(2000);
+
+  Future<void> _recoverFromError() async {
+    final song = _contextIndex >= 0 && _contextIndex < _context.length
+        ? _context[_contextIndex]
+        : _currentSong;
+    if (song == null || _recovering || isLoading) return;
+    // Maksimal sekali per lagu per menit, supaya tidak berulang terus.
+    if (_lastRecoveredKey == song.key &&
+        DateTime.now().difference(_lastRecoveredAt) < const Duration(minutes: 1)) {
+      return;
+    }
+    _lastRecoveredKey = song.key;
+    _lastRecoveredAt = DateTime.now();
+    _recovering = true;
+    final position = player.position;
+    _prefetched.remove(song.key);
+    try {
+      await _load(song);
+      if (position > const Duration(seconds: 2)) await player.seek(position);
+    } catch (_) {
+      // Biarkan; pengguna bisa memilih lagu lain.
+    } finally {
+      _recovering = false;
+    }
+  }
+
+  /// Siapkan link lagu berikutnya di latar belakang supaya pindah lagu
+  /// terasa instan.
+  Future<void> _prefetchNext() async {
+    if (upNext.isEmpty) return;
+    final next = upNext.first;
+    if (next.videoId == null || _prefetched.containsKey(next.key)) return;
+    try {
+      final quality = await effectiveQuality();
+      final stream = await _source.resolve(next, quality).timeout(_resolveTimeout);
+      _prefetched[next.key] = (stream, DateTime.now(), quality);
+      if (_prefetched.length > 5) _prefetched.remove(_prefetched.keys.first);
+    } catch (_) {}
   }
 
   Future<void> _upgradeSong(Song old, Song resolved) async {

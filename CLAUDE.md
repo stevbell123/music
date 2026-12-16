@@ -28,6 +28,8 @@ Aplikasi streaming musik Flutter mirip Spotify tanpa iklan. Tujuan: **proyek por
   - Mood Otomatis (`mood.dart`): 5 mood per jam, lagu dari pencarian, cache harian `mood_cache_v1`.
   - Sleep timer + fade out 30 detik (`sleep_timer.dart`), opsi "akhir lagu".
   - Lirik karaoke: `syncedLyrics` LRCLIB diparse (`Lyrics.parseLrc`), `LyricsView` menyorot & menggulir baris aktif, ketuk baris = seek.
+- Pemutaran tahan banting: setiap `_load` punya token (ketukan terbaru menang, tidak ada lagi ketukan yang diabaikan), batas waktu resolve 25 dtk & mulai 15 dtk, coba ulang otomatis dengan kualitas `compat` (M4A/AAC) kalau stream pertama macet, pulih sekali per menit kalau error di tengah lagu, prefetch link lagu berikutnya, antrean ExoPlayer dipangkas (maks 4 item). Next/prev memakai antrean konteks, bukan antrean ExoPlayer.
+- Tema B "ikut warna lagu": `AppColors.fromCover` (aksen dari warna vibrant cover, latar ambient dari warna dominan yang digelapkan) di `PlayerController.themeColors`; MaterialApp & `AmbientBackground` mendengarkannya. Di UI pakai `context.accent`; `archiveAccentColor` (cyan) hanya untuk merek: logo, splash, kartu rekap.
 - Belum: download offline, cache audio.
 
 ## Masalah di kode lama (sebelum langkah 1)

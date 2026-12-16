@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../core/theme/app_theme.dart';
 import '../models/song.dart';
 import '../player/player_controller.dart';
+import '../widgets/ambient_background.dart';
 import '../widgets/cover_image.dart';
 import '../widgets/song_actions.dart';
 import '../widgets/song_tile.dart';
@@ -75,8 +76,10 @@ class _SongListScreenState extends State<SongListScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFF121212),
+    return AmbientBackground(
+      colors: widget.controller.themeColors,
+      child: Scaffold(
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
@@ -118,6 +121,7 @@ class _SongListScreenState extends State<SongListScreen> {
           );
         },
       ),
+      ),
     );
   }
 
@@ -131,7 +135,7 @@ class _SongListScreenState extends State<SongListScreen> {
         decoration: BoxDecoration(
           gradient: LinearGradient(
             colors: _isFavorites
-                ? [archiveAccentColor, Colors.blueAccent.shade700]
+                ? [context.accent, Colors.blueAccent.shade700]
                 : [const Color(0xFF424242), const Color(0xFF212121)],
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
@@ -177,7 +181,7 @@ class _SongListScreenState extends State<SongListScreen> {
               const Spacer(),
               IconButton(
                 tooltip: 'Putar acak',
-                icon: const Icon(Icons.shuffle_rounded, color: archiveAccentColor, size: 28),
+                icon: Icon(Icons.shuffle_rounded, color: context.accent, size: 28),
                 onPressed: songs.isEmpty ? null : () => _play(songs, shuffle: true),
               ),
               const SizedBox(width: 8),
@@ -186,8 +190,8 @@ class _SongListScreenState extends State<SongListScreen> {
                 child: Container(
                   height: 52,
                   width: 52,
-                  decoration: const BoxDecoration(
-                      shape: BoxShape.circle, color: archiveAccentColor),
+                  decoration: BoxDecoration(
+                      shape: BoxShape.circle, color: context.accent),
                   child: const Icon(Icons.play_arrow_rounded, color: Colors.black, size: 34),
                 ),
               ),

@@ -30,8 +30,8 @@ Future<void> showUpdateDialog(BuildContext context, UpdateInfo update) {
             launchUrl(Uri.parse(update.downloadUrl),
                 mode: LaunchMode.externalApplication);
           },
-          child: const Text('Download APK',
-              style: TextStyle(color: archiveAccentColor)),
+          child: Text('Download APK',
+              style: TextStyle(color: context.accent)),
         ),
       ],
     ),

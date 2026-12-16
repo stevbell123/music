@@ -135,7 +135,7 @@ class SearchScreenState extends State<SearchScreen> {
 
   Widget _buildBody() {
     if (_searching) {
-      return const Center(child: CircularProgressIndicator(color: archiveAccentColor));
+      return Center(child: CircularProgressIndicator(color: context.accent));
     }
     if (_error != null) {
       return Center(

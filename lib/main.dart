@@ -31,11 +31,16 @@ class ArchiveMusicApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'ArchiveMusic',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.dark(),
-      home: AppBootstrap(controller: controller),
+    // Tema ikut warna cover lagu: aksen berubah, MaterialApp menganimasikannya.
+    return ValueListenableBuilder<AppColors>(
+      valueListenable: controller.themeColors,
+      builder: (context, colors, home) => MaterialApp(
+        title: 'ArchiveMusic',
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.dark(colors),
+        home: home,
+      ),
+      child: AppBootstrap(controller: controller),
     );
   }
 }

@@ -169,7 +169,7 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                     ),
                     IconButton(
                       icon: Icon(isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                          color: isFav ? archiveAccentColor : Colors.white70, size: 28),
+                          color: isFav ? context.accent : Colors.white70, size: 28),
                       onPressed: _c.toggleCurrentFavorite,
                     ),
                   ],
@@ -237,7 +237,7 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
             TextButton.icon(
               onPressed: () => showSleepTimerSheet(context, _c),
               icon: Icon(Icons.bedtime_rounded,
-                  color: timer.isActive ? archiveAccentColor : Colors.white70, size: 20),
+                  color: timer.isActive ? context.accent : Colors.white70, size: 20),
               label: Text(
                   timer.isActive
                       ? (timer.isEndOfTrack
@@ -245,7 +245,7 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                           : formatRemaining(remaining ?? Duration.zero))
                       : 'Timer',
                   style: TextStyle(
-                      color: timer.isActive ? archiveAccentColor : Colors.white70)),
+                      color: timer.isActive ? context.accent : Colors.white70)),
             ),
             FilledButton.icon(
               style: FilledButton.styleFrom(
@@ -279,7 +279,7 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
               tooltip: 'Acak antrean',
               icon: Icon(Icons.shuffle_rounded,
                   color: _c.shuffleEnabled
-                      ? archiveAccentColor
+                      ? context.accent
                       : Colors.white.withValues(alpha: 0.7)),
               onPressed: _c.toggleShuffle,
             ),
@@ -295,7 +295,7 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                 return Container(
                   height: 70,
                   width: 70,
-                  decoration: const BoxDecoration(shape: BoxShape.circle, color: archiveAccentColor),
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: context.accent),
                   child: IconButton(
                     iconSize: 40,
                     icon: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
@@ -317,7 +317,7 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                 return IconButton(
                   iconSize: 28,
                   icon: Icon(one ? Icons.repeat_one_rounded : Icons.repeat_rounded,
-                      color: one ? archiveAccentColor : Colors.white.withValues(alpha: 0.7)),
+                      color: one ? context.accent : Colors.white.withValues(alpha: 0.7)),
                   onPressed: _c.toggleRepeatOne,
                 );
               },
