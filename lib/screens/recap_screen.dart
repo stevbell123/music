@@ -1,15 +1,12 @@
-import 'dart:ui' as ui;
-
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../core/theme/app_theme.dart';
 import '../player/player_controller.dart';
 import '../services/listening_stats.dart';
 import '../widgets/cover_image.dart';
+import '../widgets/share_card.dart';
 
-/// Rekap Mingguan ala "Wrapped" versi tiap minggu. Kartunya bisa
+/// Rekap ala "Wrapped": minggu ini dan per tahun. Kartunya bisa
 /// dibagikan sebagai gambar (mis. ke story Instagram/WhatsApp).
 class RecapScreen extends StatefulWidget {
   final PlayerController controller;
@@ -21,7 +18,12 @@ class RecapScreen extends StatefulWidget {
 
 class _RecapScreenState extends State<RecapScreen> {
   final GlobalKey _cardKey = GlobalKey();
-  late final WeeklyRecap _recap = widget.controller.stats.weeklyRecap();
+  late final List<Recap> _recaps = [
+    widget.controller.stats.weeklyRecap(),
+    ...widget.controller.yearRecaps,
+  ];
+  int _selected = 0;
+  Recap get _recap => _recaps[_selected];
   bool _sharing = false;
 
   static const _months = [
@@ -31,27 +33,10 @@ class _RecapScreenState extends State<RecapScreen> {
 
   Future<void> _share() async {
     setState(() => _sharing = true);
-    try {
-      final boundary =
-          _cardKey.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-      final image = await boundary.toImage(pixelRatio: 3);
-      final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-      if (bytes == null) return;
-      await Share.shareXFiles(
-        [
-          XFile.fromData(bytes.buffer.asUint8List(),
-              mimeType: 'image/png', name: 'rekap-archivemusic.png'),
-        ],
-        text: 'Rekap mingguan ArchiveMusic-ku 🎧',
-      );
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Gagal membagikan: $e')));
-      }
-    } finally {
-      if (mounted) setState(() => _sharing = false);
-    }
+    await shareAsImage(context, _cardKey,
+        fileName: 'rekap-archivemusic.png',
+        text: 'Rekap ArchiveMusic-ku: ${_recap.period.toLowerCase()} 🎧');
+    if (mounted) setState(() => _sharing = false);
   }
 
   @override
@@ -61,9 +46,44 @@ class _RecapScreenState extends State<RecapScreen> {
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         foregroundColor: Colors.white,
-        title: const Text('Rekap Mingguan'),
+        title: const Text('Rekap'),
       ),
-      body: _recap.isEmpty
+      body: Column(
+        children: [
+          if (_recaps.length > 1)
+            SizedBox(
+              height: 48,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                children: [
+                  for (final (i, r) in _recaps.indexed)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        label: Text(r.period),
+                        selected: i == _selected,
+                        showCheckmark: false,
+                        selectedColor: archiveAccentColor,
+                        backgroundColor: Colors.white10,
+                        side: BorderSide.none,
+                        labelStyle: TextStyle(
+                            color: i == _selected ? Colors.black : Colors.white,
+                            fontWeight: FontWeight.w600),
+                        onSelected: (_) => setState(() => _selected = i),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          Expanded(child: _body()),
+        ],
+      ),
+    );
+  }
+
+  Widget _body() {
+    return _recap.isEmpty
           ? const Center(
               child: Padding(
                 padding: EdgeInsets.all(32),
@@ -91,8 +111,7 @@ class _RecapScreenState extends State<RecapScreen> {
                       style: TextStyle(fontWeight: FontWeight.bold)),
                 ),
               ],
-            ),
-    );
+            );
   }
 
   Widget _card() {
@@ -114,28 +133,24 @@ class _RecapScreenState extends State<RecapScreen> {
           children: [
             Row(
               children: [
-                const Icon(Icons.graphic_eq_rounded, color: archiveAccentColor, size: 22),
-                const SizedBox(width: 6),
-                const Text.rich(TextSpan(children: [
-                  TextSpan(
-                      text: 'Archive',
-                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                  TextSpan(
-                      text: 'Music',
-                      style: TextStyle(color: archiveAccentColor, fontWeight: FontWeight.w300)),
-                ])),
+                const BrandMark(),
                 const Spacer(),
                 Text('${_date(r.from)} – ${_date(r.to)}',
                     style: const TextStyle(color: Colors.white54, fontSize: 12)),
               ],
             ),
             const SizedBox(height: 18),
-            const Text('Minggu ini kamu mendengarkan',
-                style: TextStyle(color: Colors.white70, fontSize: 14)),
+            Text('${r.period} kamu mendengarkan',
+                style: const TextStyle(color: Colors.white70, fontSize: 14)),
             Text('${r.totalMinutes} menit',
                 style: const TextStyle(
                     color: Colors.white, fontSize: 40, fontWeight: FontWeight.w900, height: 1.1)),
-            Text('${r.totalPlays} kali putar · ${r.uniqueSongs} lagu berbeda',
+            Text(
+                [
+                  '${r.totalPlays} kali putar',
+                  '${r.uniqueSongs} lagu berbeda',
+                  if (r.busiestMonth != null) 'paling ramai ${_months[r.busiestMonth! - 1]}',
+                ].join(' · '),
                 style: const TextStyle(color: Colors.white54, fontSize: 12)),
             const SizedBox(height: 16),
             Container(

@@ -32,7 +32,8 @@ final class SimpleDownloader extends Downloader {
     /**
      * Data "video terkait" (±350 KB) yang selalu diminta NewPipeExtractor
      * padahal tidak dipakai aplikasi ini. Dijawab kosong supaya lagu mulai
-     * 3-4x lebih cepat dan hemat kuota.
+     * 3-4x lebih cepat dan hemat kuota. Pengecualian: radio (mix) memakai
+     * endpoint yang sama, dikenali dari "playlistId" di isi permintaan.
      */
     private static final String RELATED_ENDPOINT = "/youtubei/v1/next";
     private static final String RELATED_STUB =
@@ -41,7 +42,7 @@ final class SimpleDownloader extends Downloader {
     @Override
     public Response execute(@NonNull Request request) throws IOException, ReCaptchaException {
         final String url = request.url();
-        if (url.contains(RELATED_ENDPOINT)) {
+        if (url.contains(RELATED_ENDPOINT) && !isMixRequest(request.dataToSend())) {
             return new Response(200, "OK",
                     Collections.singletonMap("Content-Type",
                             Collections.singletonList("application/json; charset=UTF-8")),
@@ -93,6 +94,10 @@ final class SimpleDownloader extends Downloader {
         } finally {
             conn.disconnect();
         }
+    }
+
+    private static boolean isMixRequest(byte[] data) {
+        return data != null && new String(data, StandardCharsets.UTF_8).contains("\"playlistId\"");
     }
 
     private static String join(List<String> values) {

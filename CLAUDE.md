@@ -3,8 +3,8 @@
 Aplikasi streaming musik Flutter mirip Spotify tanpa iklan. Tujuan: **proyek portofolio** (tidak dirilis ke Play Store, tidak dikomersialkan). Komunikasi dengan pemilik repo: Bahasa Indonesia santai.
 
 ## Stack
-- Flutter (UI + pemutar `just_audio`/`just_audio_background`) di `lib/`.
-- Sumber lagu: **NewPipeExtractor** (JitPack, versi di `android/app/build.gradle.kts`) dipanggil dari Java (`android/app/src/main/java/com/example/lagu/`: MainActivity, YoutubeBridge, SimpleDownloader) lewat `MethodChannel('archivemusic/youtube')` dengan method `search`, `stream`, `version`. Pencarian memakai filter YouTube Music `music_songs`.
+- Flutter (UI + pemutar `just_audio` + `audio_service`) di `lib/`.
+- Sumber lagu: **NewPipeExtractor** (JitPack, versi di `android/app/build.gradle.kts`) dipanggil dari Java (`android/app/src/main/java/com/example/lagu/`: MainActivity, YoutubeBridge, SimpleDownloader) lewat `MethodChannel('archivemusic/youtube')` dengan method `search`, `stream`, `version`, dll. (daftar lengkap di komentar `YoutubeBridge`). Pencarian memakai filter YouTube Music `music_songs`.
 - Kode Android sengaja **Java**, bukan Kotlin: NewPipeExtractor membawa kotlin-stdlib 2.5 yang tidak bisa dibaca Kotlin compiler proyek ini.
 - Stream URL dari client VISIONOS butuh header `User-Agent` yang sama (dikirim dari bridge).
 - Lirik: LRCLIB, cadangan lyrics.ovh. Tidak ada backend/server lagi.
@@ -30,9 +30,17 @@ Aplikasi streaming musik Flutter mirip Spotify tanpa iklan. Tujuan: **proyek por
   - Lirik karaoke: `syncedLyrics` LRCLIB diparse (`Lyrics.parseLrc`), `LyricsView` menyorot & menggulir baris aktif, ketuk baris = seek.
 - Pemutaran tahan banting: setiap `_load` punya token (ketukan terbaru menang, tidak ada lagi ketukan yang diabaikan), batas waktu resolve 25 dtk & mulai 15 dtk, coba ulang otomatis dengan kualitas `compat` (M4A/AAC) kalau stream pertama macet, pulih sekali per menit kalau error di tengah lagu, prefetch link lagu berikutnya. Tiap lagu dimuat dengan `setAudioSource` (jangan `ConcatenatingAudioSource` + seek: setelah error ExoPlayer hanya hidup lagi lewat load). Next/prev memakai antrean konteks, bukan antrean ExoPlayer.
 - Audio YouTube wajib diunduh dengan `Range` terbatas (`ChunkedAudioSource`, 512 KB per potongan): permintaan tanpa batas akhir diperlambat sampai 1-5 KB/dtk sehingga macet di buffering. Link juga kadang ditolak 403 secara acak (NewPipe issue #13824); bridge menguji link dan mengambil ulang maks 4x, dan link diperbarui kalau ditolak di tengah lagu.
-- Mulai & pindah lagu cepat: `SimpleDownloader` menjawab kosong endpoint `/youtubei/v1/next` (video terkait 350 KB, tidak dipakai; kalau suatu saat butuh "lagu terkait", hapus pengecualian ini). Ketukan langsung menjeda lagu lama dan menampilkan lagu baru + spinner; `stream` dengan `urgent` membatalkan permintaan lama. `androidStopForegroundOnPause: false` wajib supaya auto-lanjut aman saat layar mati.
+- Mulai & pindah lagu cepat: `SimpleDownloader` menjawab kosong endpoint `/youtubei/v1/next` (video terkait 350 KB, tidak dipakai), kecuali permintaan radio yang berisi `"playlistId"`. Ketukan langsung menjeda lagu lama dan menampilkan lagu baru + spinner; `stream` dengan `urgent` membatalkan permintaan lama. `androidStopForegroundOnPause: false` wajib supaya auto-lanjut aman saat layar mati.
 - Tema B "ikut warna lagu": `AppColors.fromCover` (aksen dari warna vibrant cover, latar ambient dari warna dominan yang digelapkan) di `PlayerController.themeColors`; MaterialApp & `AmbientBackground` mendengarkannya. Di UI pakai `context.accent`; `archiveAccentColor` (cyan) hanya untuk merek: logo, splash, kartu rekap.
-- Belum: download offline, cache audio.
+- Notifikasi: `ArchiveAudioHandler` (`lib/player/audio_handler.dart`), bukan `just_audio_background` (plugin itu hanya kenal antrean ExoPlayer, jadi next/prev hilang). Pemutar `idle` dilaporkan `buffering`, karena `idle` membuat Android mematikan service.
+- `YoutubeBridge` statis dan tidak dimatikan di `onDestroy`: FlutterEngine tetap hidup setelah aplikasi digeser dari daftar aplikasi.
+- Radio: mix `RDAMVM<videoId>` ditambahkan kalau sisa antrean <= 1 (`_extendRadio`), dirapikan `tidyVideoSong` & disaring `pickRadioSongs` (`song_text.dart`).
+- Offline (`offline_store.dart`): unduhan di `noBackupFilesDir/lagu`, cache di `cacheDir/lagu` (LRU, bawaan 300 MB), indeks `offline.json`. `CacheWriter` menyimpan sambil memutar dan selesai kalau semua byte sudah diterima. Unduhan terputus dilanjutkan saat dibuka, tapi menunggu kalau jaringan berbayar.
+- File kecil memakai `JsonFile` (tulis aman): `tahunan.json` (ringkasan Rekap Tahunan, `YearStats`, maks 600 lagu) dan `sesi.json` (antrean & posisi terakhir).
+- Cadangan (`backup.dart`): JSON, memulihkan = menggabungkan, tidak menghapus dan aman diulang.
+- Equalizer: `AudioEffects.java` ditempel ke `androidAudioSessionId`, hanya dibuat saat dinyalakan. Widget: `PlayerWidget.java`, tanpa timer.
+- Tebak Lagu (`quiz.dart`, `quiz_screen.dart`) memakai `AudioPlayer` sendiri, kualitas hemat, potongan 128 KB.
+- Rilis ditandatangani keystore debug PC pemilik lewat secrets (sejak v1.0.15). Jangan diganti: APK baru tidak akan bisa menimpa yang terpasang.
 
 ## Masalah di kode lama (sebelum langkah 1)
 - Semua kode di satu file `lib/main.dart` (~930 baris). Folder `core/` ada di luar `lib/` sehingga tidak terpakai.
@@ -51,5 +59,5 @@ Aplikasi streaming musik Flutter mirip Spotify tanpa iklan. Tujuan: **proyek por
 1. Refactor ke `lib/models`, `lib/services`, `lib/screens`, `lib/widgets`; pindahkan konfigurasi ke `--dart-define`; hapus API key; perbaiki bug di atas.
 2. ~~Sumber NewPipe + halaman hasil pencarian~~ (selesai).
 3. ~~Playlist penuh, antrean, putar berikutnya, shuffle~~ (selesai).
-4. ~~Beranda dinamis, riwayat "baru diputar"~~ (selesai), ~~lirik sinkron, impor Spotify~~ (selesai), download offline.
+4. ~~Beranda dinamis, riwayat "baru diputar"~~ (selesai), ~~lirik sinkron, impor Spotify, download offline~~ (selesai).
 5. README dengan demo (screenshot/GIF).

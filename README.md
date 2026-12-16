@@ -15,13 +15,21 @@
 * 🚫 **Bebas iklan & tanpa pelacakan.**
 * 🎧 **Kualitas audio otomatis:** Wi-Fi pakai Tinggi (±130 kbps), data seluler pakai Seimbang (Opus ±70 kbps, ±30 MB/jam). Bisa juga dipilih manual, termasuk Hemat (±50 kbps).
 * 🎬 **Splash & ikon sendiri:** logo equalizer yang bergerak saat aplikasi dibuka.
+* 📻 **Radio**: antrean habis? Musik lanjut sendiri ke lagu yang mirip. Bisa dimatikan.
+* 📥 **Unduhan offline & cache**: unduh lagu atau satu playlist sekaligus. Lagu yang selesai diputar juga disimpan otomatis (batas 300 MB, bisa diubah), jadi putar ulang tidak memakai kuota.
+* 👤 **Halaman artis & album**, plus pencarian per lagu, album, atau artis.
+* ⏯️ **Lanjutkan sesi**: buka lagi aplikasinya, antrean dan posisi lagu terakhir masih ada.
+* 📱 **Widget layar utama** dan notifikasi dengan tombol sebelumnya, berikutnya, dan suka.
+* 🎚️ **Equalizer** 5 pita dengan preset dan bass boost.
+* 🧩 **Tebak Lagu**: kuis dari potongan lagu yang pernah kamu dengar.
+* 💾 **Cadangkan & pulihkan** favorit, playlist, dan riwayat lewat satu file.
 * ❤️ **Lagu yang Disukai & playlist sendiri**, antrean, "putar berikutnya", shuffle.
 * 🔁 **Impor playlist Spotify** lewat link publik atau file CSV (exportify.app), otomatis dicocokkan ke YouTube Music.
 * 🕰️ **Kapsul Waktu**: "sebulan lalu kamu sering dengar ini".
-* 📊 **Rekap Mingguan**: total menit, lagu & artis teratas, tipe pendengar (mis. 🦉 Burung Hantu), bisa dibagikan sebagai gambar.
+* 📊 **Rekap Mingguan & Tahunan**: total menit, lagu & artis teratas, tipe pendengar (mis. 🦉 Burung Hantu), bisa dibagikan sebagai gambar.
 * 🌗 **Mood Otomatis**: Beranda berubah sesuai jam (Semangat Pagi, Fokus Siang, Santai Sore, Malam Santai, Galau Tengah Malam).
 * 🌙 **Sleep timer** dengan fade out pelan.
-* 🎤 **Lirik karaoke** yang menyala mengikuti lagu (LRCLIB), ketuk baris untuk lompat.
+* 🎤 **Lirik karaoke** yang menyala mengikuti lagu (LRCLIB), ketuk baris untuk lompat. Potongan lirik bisa dibagikan sebagai **kartu lirik**.
 * 🎨 **Warna dinamis** dari cover album dan mini player bergaya neon.
 * 🔔 **Notifikasi update**: aplikasi mengecek GitHub Releases saat dibuka.
 * 🧪 **Tes sumber audio** di menu Pengaturan untuk mengecek apakah ekstraksi berjalan di HP.

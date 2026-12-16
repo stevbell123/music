@@ -12,8 +12,11 @@ import org.schabi.newpipe.extractor.Image;
 import org.schabi.newpipe.extractor.InfoItem;
 import org.schabi.newpipe.extractor.NewPipe;
 import org.schabi.newpipe.extractor.ServiceList;
+import org.schabi.newpipe.extractor.channel.ChannelInfoItem;
 import org.schabi.newpipe.extractor.localization.ContentCountry;
 import org.schabi.newpipe.extractor.localization.Localization;
+import org.schabi.newpipe.extractor.playlist.PlaylistInfo;
+import org.schabi.newpipe.extractor.playlist.PlaylistInfoItem;
 import org.schabi.newpipe.extractor.search.SearchExtractor;
 import org.schabi.newpipe.extractor.services.youtube.YoutubeParsingHelper;
 import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeSearchQueryHandlerFactory;
@@ -47,6 +50,13 @@ import io.flutter.plugin.common.MethodChannel;
  *  - search {query}            -> List lagu dari YouTube Music
  *  - stream {videoId, quality, urgent} -> URL audio + header untuk pemutar.
  *    urgent = ketukan pengguna; permintaan urgent yang lebih lama dibatalkan
+ *  - searchArtists {query}     -> List artis {name, thumbnail}
+ *  - searchAlbums {query}      -> List album {title, artist, url, thumbnail}
+ *  - album {url}               -> List lagu dalam album
+ *  - mix {videoId}             -> List lagu yang mirip (radio)
+ *  - dirs                      -> folder penyimpanan aplikasi
+ *  - equalizer {...}           -> lihat {@link AudioEffects}
+ *  - widget {...}              -> perbarui {@link PlayerWidget}
  *  - version                   -> versi NewPipeExtractor (untuk layar tes)
  *  - isMetered                 -> true kalau pakai data seluler / hotspot berbayar
  */
@@ -61,6 +71,7 @@ final class YoutubeBridge implements MethodChannel.MethodCallHandler {
 
     private final Context context;
     private final ExecutorService executor = Executors.newFixedThreadPool(6);
+    private final AudioEffects effects = new AudioEffects();
     private final AtomicInteger latestUrgent = new AtomicInteger();
     private final Handler main = new Handler(Looper.getMainLooper());
 
@@ -74,10 +85,6 @@ final class YoutubeBridge implements MethodChannel.MethodCallHandler {
         NewPipe.init(new SimpleDownloader(), new Localization("id", "ID"),
                 new ContentCountry("ID"));
         initialized = true;
-    }
-
-    void shutdown() {
-        executor.shutdownNow();
     }
 
     @Override
@@ -97,6 +104,46 @@ final class YoutubeBridge implements MethodChannel.MethodCallHandler {
                         () -> urgent && ticket != latestUrgent.get()));
                 break;
             }
+            case "searchArtists": {
+                final String query = call.argument("query");
+                run(result, () -> searchArtists(query));
+                break;
+            }
+            case "searchAlbums": {
+                final String query = call.argument("query");
+                run(result, () -> searchAlbums(query));
+                break;
+            }
+            case "album": {
+                final String url = call.argument("url");
+                run(result, () -> songs(PlaylistInfo.getInfo(ServiceList.YouTube, url)
+                        .getRelatedItems()));
+                break;
+            }
+            case "mix": {
+                final String videoId = call.argument("videoId");
+                // "RDAMVM" = radio YouTube Music untuk satu lagu.
+                run(result, () -> songs(PlaylistInfo.getInfo(ServiceList.YouTube,
+                        "https://www.youtube.com/watch?v=" + videoId
+                                + "&list=RDAMVM" + videoId).getRelatedItems()));
+                break;
+            }
+            case "dirs": {
+                final Map<String, String> dirs = new HashMap<>();
+                dirs.put("files", context.getFilesDir().getPath());
+                // Lagu unduhan besar: jangan ikut backup otomatis Google.
+                dirs.put("noBackup", context.getNoBackupFilesDir().getPath());
+                dirs.put("cache", context.getCacheDir().getPath());
+                result.success(dirs);
+                break;
+            }
+            case "equalizer":
+                result.success(effects.apply(call));
+                break;
+            case "widget":
+                PlayerWidget.update(context, executor, call);
+                result.success(null);
+                break;
             case "isMetered": {
                 final ConnectivityManager cm =
                         (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
@@ -146,12 +193,13 @@ final class YoutubeBridge implements MethodChannel.MethodCallHandler {
 
     private List<Map<String, Object>> searchWithFilter(String query, String filter)
             throws Exception {
-        final SearchExtractor extractor = ServiceList.YouTube.getSearchExtractor(
-                query, Collections.singletonList(filter), "");
-        extractor.fetchPage();
+        return songs(searchItems(query, filter));
+    }
 
+    private static List<Map<String, Object>> songs(List<? extends InfoItem> items)
+            throws Exception {
         final List<Map<String, Object>> out = new ArrayList<>();
-        for (InfoItem item : extractor.getInitialPage().getItems()) {
+        for (InfoItem item : items) {
             if (!(item instanceof StreamInfoItem)) continue;
             final StreamInfoItem s = (StreamInfoItem) item;
             final Map<String, Object> map = new HashMap<>();
@@ -163,6 +211,39 @@ final class YoutubeBridge implements MethodChannel.MethodCallHandler {
             out.add(map);
         }
         return out;
+    }
+
+    private List<Map<String, Object>> searchArtists(String query) throws Exception {
+        final List<Map<String, Object>> out = new ArrayList<>();
+        for (InfoItem item : searchItems(query, YoutubeSearchQueryHandlerFactory.MUSIC_ARTISTS)) {
+            if (!(item instanceof ChannelInfoItem)) continue;
+            final Map<String, Object> map = new HashMap<>();
+            map.put("name", item.getName());
+            map.put("thumbnail", bestImage(item.getThumbnails()));
+            out.add(map);
+        }
+        return out;
+    }
+
+    private List<Map<String, Object>> searchAlbums(String query) throws Exception {
+        final List<Map<String, Object>> out = new ArrayList<>();
+        for (InfoItem item : searchItems(query, YoutubeSearchQueryHandlerFactory.MUSIC_ALBUMS)) {
+            if (!(item instanceof PlaylistInfoItem)) continue;
+            final Map<String, Object> map = new HashMap<>();
+            map.put("title", item.getName());
+            map.put("artist", cleanArtist(((PlaylistInfoItem) item).getUploaderName()));
+            map.put("url", item.getUrl());
+            map.put("thumbnail", bestImage(item.getThumbnails()));
+            out.add(map);
+        }
+        return out;
+    }
+
+    private static List<InfoItem> searchItems(String query, String filter) throws Exception {
+        final SearchExtractor extractor = ServiceList.YouTube.getSearchExtractor(
+                query, Collections.singletonList(filter), "");
+        extractor.fetchPage();
+        return extractor.getInitialPage().getItems();
     }
 
     private Map<String, Object> stream(String videoId, String quality,

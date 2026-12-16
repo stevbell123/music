@@ -4,6 +4,7 @@ import '../core/theme/app_theme.dart';
 import '../player/player_controller.dart';
 import 'cover_image.dart';
 import 'play_button_spinner.dart';
+import 'song_actions.dart';
 
 /// Mini player ala Spotify: warna mengikuti cover, garis progres tipis.
 /// Tanpa bayangan blur supaya ringan di HP kelas bawah.
@@ -84,8 +85,7 @@ class MiniPlayer extends StatelessWidget {
                                 playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
                                 color: Colors.white,
                                 size: 30),
-                            onPressed:
-                                playing ? controller.player.pause : controller.player.play,
+                            onPressed: () => guarded(context, controller.togglePlay),
                           );
                         },
                       ),
@@ -95,9 +95,9 @@ class MiniPlayer extends StatelessWidget {
                 StreamBuilder<Duration>(
                   stream: controller.player.positionStream,
                   builder: (context, snapshot) {
-                    final pos = snapshot.data ?? Duration.zero;
-                    final dur = controller.player.duration ?? Duration.zero;
-                    final value = dur.inMilliseconds > 0 && !controller.isLoading
+                    final pos = controller.shownPosition;
+                    final dur = controller.shownDuration;
+                    final value = dur.inMilliseconds > 0
                         ? (pos.inMilliseconds / dur.inMilliseconds).clamp(0.0, 1.0)
                         : 0.0;
                     return LinearProgressIndicator(

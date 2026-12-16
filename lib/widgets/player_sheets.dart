@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../core/theme/app_theme.dart';
 import '../player/player_controller.dart';
 import 'cover_image.dart';
+import 'song_actions.dart';
 
 String formatRemaining(Duration d) {
   final h = d.inHours;
@@ -88,9 +89,18 @@ Future<void> showQueueSheet(BuildContext context, PlayerController c) {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Padding(
-                padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
+                padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
                 child: Text('Antrean',
                     style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+              ),
+              SwitchListTile(
+                secondary: Icon(Icons.sensors_rounded,
+                    color: c.radioEnabled ? context.accent : Colors.white54),
+                title: const Text('Radio', style: TextStyle(color: Colors.white)),
+                subtitle: const Text('Lanjut ke lagu yang mirip saat antrean habis',
+                    style: TextStyle(color: Colors.white54, fontSize: 12)),
+                value: c.radioEnabled,
+                onChanged: c.setRadio,
               ),
               if (current != null)
                 ListTile(
@@ -104,7 +114,12 @@ Future<void> showQueueSheet(BuildContext context, PlayerController c) {
                 ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                child: Text(next.isEmpty ? 'Belum ada lagu berikutnya' : 'Berikutnya',
+                child: Text(
+                    next.isNotEmpty
+                        ? 'Berikutnya'
+                        : c.radioLoading
+                            ? 'Mencari lagu yang mirip...'
+                            : 'Belum ada lagu berikutnya',
                     style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w600)),
               ),
               Expanded(
@@ -118,11 +133,13 @@ Future<void> showQueueSheet(BuildContext context, PlayerController c) {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(color: Colors.white)),
-                      subtitle: Text(s.artist,
+                      subtitle: Text(c.isFromRadio(s) ? '${s.artist} · radio' : s.artist,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(color: Colors.white54, fontSize: 12)),
+                      onTap: () => guarded(context, () => c.playFromQueue(i)),
                       trailing: IconButton(
+                        tooltip: 'Hapus dari antrean',
                         icon: const Icon(Icons.close_rounded, color: Colors.white38),
                         onPressed: () => c.removeFromQueue(s),
                       ),

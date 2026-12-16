@@ -9,7 +9,7 @@ import io.flutter.plugin.common.MethodChannel;
 
 /**
  * Activity utama. Turunan dari AudioServiceActivity supaya pemutaran
- * di background (just_audio_background) tetap jalan, lalu menambahkan
+ * di background (audio_service) tetap jalan, lalu menambahkan
  * MethodChannel ke {@link YoutubeBridge}.
  *
  * Ditulis dalam Java (bukan Kotlin) dengan sengaja: NewPipeExtractor
@@ -18,19 +18,32 @@ import io.flutter.plugin.common.MethodChannel;
  */
 public class MainActivity extends AudioServiceActivity {
     private static final String CHANNEL = "archivemusic/youtube";
-    private YoutubeBridge bridge;
+
+    /**
+     * Satu bridge selama proses hidup. FlutterEngine dipakai ulang oleh
+     * audio_service dan tetap berjalan setelah aplikasi digeser dari daftar
+     * aplikasi, jadi bridge tidak boleh dimatikan bersama Activity.
+     */
+    private static YoutubeBridge bridge;
 
     @Override
     public void configureFlutterEngine(@NonNull FlutterEngine flutterEngine) {
         super.configureFlutterEngine(flutterEngine);
-        bridge = new YoutubeBridge(this);
-        new MethodChannel(flutterEngine.getDartExecutor().getBinaryMessenger(), CHANNEL)
-                .setMethodCallHandler(bridge);
-    }
+        if (bridge == null) bridge = new YoutubeBridge(getApplicationContext());
+        final MethodChannel channel = new MethodChannel(
+                flutterEngine.getDartExecutor().getBinaryMessenger(), CHANNEL);
+        channel.setMethodCallHandler(bridge);
+        PlayerWidget.channel = channel;
+        flutterEngine.addEngineLifecycleListener(new FlutterEngine.EngineLifecycleListener() {
+            @Override
+            public void onPreEngineRestart() {
+            }
 
-    @Override
-    protected void onDestroy() {
-        if (bridge != null) bridge.shutdown();
-        super.onDestroy();
+            @Override
+            public void onEngineWillDestroy() {
+                // Tombol widget kembali membuka aplikasi.
+                if (PlayerWidget.channel == channel) PlayerWidget.channel = null;
+            }
+        });
     }
 }

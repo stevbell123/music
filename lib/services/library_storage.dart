@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../models/equalizer_settings.dart';
 import '../models/play_entry.dart';
 import '../models/song.dart';
 import 'youtube_source.dart';
@@ -184,4 +185,31 @@ class LibraryStorage {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_recoCacheKey, jsonEncode(cache));
   }
+
+  // Pengaturan kecil.
+  Future<bool> loadRadio() async =>
+      (await SharedPreferences.getInstance()).getBool('radio_enabled') ?? true;
+
+  Future<void> saveRadio(bool enabled) async =>
+      (await SharedPreferences.getInstance()).setBool('radio_enabled', enabled);
+
+  Future<int> loadQuizBest() async =>
+      (await SharedPreferences.getInstance()).getInt('quiz_best') ?? 0;
+
+  Future<void> saveQuizBest(int score) async =>
+      (await SharedPreferences.getInstance()).setInt('quiz_best', score);
+
+  Future<EqualizerSettings> loadEqualizer() async {
+    final raw = (await SharedPreferences.getInstance()).getString('equalizer_v1');
+    if (raw == null) return const EqualizerSettings();
+    try {
+      return EqualizerSettings.fromJson(Map<String, dynamic>.from(jsonDecode(raw) as Map));
+    } catch (_) {
+      return const EqualizerSettings();
+    }
+  }
+
+  Future<void> saveEqualizer(EqualizerSettings settings) async =>
+      (await SharedPreferences.getInstance())
+          .setString('equalizer_v1', jsonEncode(settings.toJson()));
 }

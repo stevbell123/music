@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 
 import '../core/theme/app_theme.dart';
 import '../player/player_controller.dart';
+import '../services/offline_store.dart';
 import '../widgets/cover_image.dart';
 import '../widgets/song_actions.dart';
 import 'import_screen.dart';
+import 'quiz_screen.dart';
 import 'recap_screen.dart';
 import 'song_list_screen.dart';
 
@@ -30,9 +32,10 @@ class LibraryScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return SafeArea(
       child: ListenableBuilder(
-        listenable: controller,
+        listenable: Listenable.merge([controller, controller.offline]),
         builder: (context, _) {
           final names = controller.playlistNames;
+          final offline = controller.offline;
           return ListView(
             padding: const EdgeInsets.only(bottom: 100),
             children: [
@@ -53,7 +56,7 @@ class LibraryScreen extends StatelessWidget {
                   ],
                 ),
               ),
-              // Dua kartu fitur khas ArchiveMusic
+              // Kartu fitur khas ArchiveMusic
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
                 child: Row(
@@ -61,8 +64,8 @@ class LibraryScreen extends StatelessWidget {
                     Expanded(
                       child: _FeatureCard(
                         icon: Icons.auto_graph_rounded,
-                        title: 'Rekap Mingguan',
-                        subtitle: 'Lihat & bagikan',
+                        title: 'Rekap',
+                        subtitle: 'Minggu & tahun',
                         colors: const [Color(0xFF00838F), Color(0xFF4A148C)],
                         onTap: () => _open(context, RecapScreen(controller: controller)),
                       ),
@@ -70,9 +73,19 @@ class LibraryScreen extends StatelessWidget {
                     const SizedBox(width: 10),
                     Expanded(
                       child: _FeatureCard(
+                        icon: Icons.extension_rounded,
+                        title: 'Tebak Lagu',
+                        subtitle: 'Main yuk',
+                        colors: const [Color(0xFFE65100), Color(0xFF880E4F)],
+                        onTap: () => _open(context, QuizScreen(controller: controller)),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _FeatureCard(
                         icon: Icons.swap_horiz_rounded,
-                        title: 'Impor Spotify',
-                        subtitle: 'Pindahkan playlist',
+                        title: 'Spotify',
+                        subtitle: 'Impor playlist',
                         colors: const [Color(0xFF1DB954), Color(0xFF0D5C2B)],
                         onTap: () => _open(context, ImportScreen(controller: controller)),
                       ),
@@ -96,6 +109,23 @@ class LibraryScreen extends StatelessWidget {
                 onTap: () =>
                     _open(context, SongListScreen(controller: controller, onError: onError)),
               ),
+              if (offline.available)
+                _tile(
+                  leading: Container(
+                    width: 56,
+                    height: 56,
+                    decoration: BoxDecoration(
+                        color: const Color(0xFF1B5E20), borderRadius: BorderRadius.circular(6)),
+                    child: const Icon(Icons.download_done_rounded, color: Colors.white),
+                  ),
+                  title: 'Unduhan',
+                  subtitle: offline.pendingCount > 0
+                      ? '${offline.downloadCount} lagu · ${offline.pendingCount} '
+                          '${offline.isWaiting ? 'menunggu' : 'sedang diunduh'}'
+                      : '${offline.downloadCount} lagu · ${formatBytes(offline.downloadBytes)}',
+                  onTap: () => _open(context,
+                      SongListScreen.downloads(controller: controller, onError: onError)),
+                ),
               ...names.map((name) {
                 final songs = controller.playlist(name);
                 final cover = songs.where((s) => s.artUrl != null).firstOrNull;
@@ -181,8 +211,12 @@ class _FeatureCard extends StatelessWidget {
                 Icon(icon, color: Colors.white, size: 26),
                 const SizedBox(height: 14),
                 Text(title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
                 Text(subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: Colors.white.withValues(alpha: 0.75), fontSize: 12)),
               ],
             ),

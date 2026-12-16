@@ -1,13 +1,29 @@
 import 'package:flutter/material.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../core/theme/app_theme.dart';
 import '../models/song.dart';
 import '../player/player_controller.dart';
+import '../screens/artist_screen.dart';
 import 'cover_image.dart';
 
 void _toast(BuildContext context, String text) {
   ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(text), duration: const Duration(seconds: 2)));
+}
+
+/// Jalankan aksi pemutar; kalau gagal tampilkan alasannya.
+Future<void> guarded(BuildContext context, Future<void> Function() action) async {
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    await action();
+  } catch (e) {
+    messenger.showSnackBar(SnackBar(
+      content: Text(e.toString()),
+      backgroundColor: Colors.redAccent,
+      duration: const Duration(seconds: 5),
+    ));
+  }
 }
 
 /// Menu aksi untuk satu lagu (tombol ⋮ atau tekan lama).
@@ -20,10 +36,14 @@ Future<void> showSongActions(
   return showModalBottomSheet(
     context: context,
     backgroundColor: const Color(0xFF181818),
+    isScrollControlled: true,
     shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
     builder: (sheetContext) {
       final fav = controller.isFavorite(song);
+      final offline = controller.offline;
+      final saved = offline.isDownloaded(song);
+      final pending = offline.isPending(song);
       Widget item(IconData icon, String label, VoidCallback onTap) => ListTile(
             leading: Icon(icon, color: Colors.white70),
             title: Text(label, style: const TextStyle(color: Colors.white)),
@@ -33,8 +53,8 @@ Future<void> showSongActions(
             },
           );
       return SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+        child: ListView(
+          shrinkWrap: true,
           children: [
             ListTile(
               contentPadding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
@@ -62,6 +82,24 @@ Future<void> showSongActions(
             item(fav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
                 fav ? 'Hapus dari Disukai' : 'Tambah ke Disukai',
                 () => controller.toggleFavorite(song)),
+            if (offline.available)
+              if (saved || pending)
+                item(Icons.file_download_off_rounded,
+                    saved ? 'Hapus unduhan' : 'Batalkan unduhan', () => offline.remove(song))
+              else
+                item(Icons.download_rounded, 'Unduh untuk offline', () {
+                  offline.download([song]);
+                  _toast(context, 'Mengunduh "${song.title}"');
+                }),
+            if (song.artist != 'Unknown')
+              item(Icons.person_rounded, 'Buka artis',
+                  () => openArtist(context, controller, song.artist)),
+            if (song.videoId != null)
+              item(
+                  Icons.share_rounded,
+                  'Bagikan lagu',
+                  () => Share.share('🎧 ${song.title} - ${song.artist}\n'
+                      'https://music.youtube.com/watch?v=${song.videoId}')),
             if (playlistName != null)
               item(Icons.remove_circle_outline_rounded, 'Hapus dari "$playlistName"',
                   () => controller.removeFromPlaylist(playlistName, song)),

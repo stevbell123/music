@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 
 import '../models/song.dart';
+import 'song_text.dart';
 
 /// [auto]: Wi-Fi = Tinggi, data seluler = Seimbang.
 /// [compat]: dipakai otomatis saat coba ulang (M4A/AAC, paling kompatibel).
@@ -27,6 +28,35 @@ class ResolvedStream {
     required this.contentLength,
     required this.song,
   });
+
+  /// Contoh: "opus · 132 kbps".
+  String get info => bitrateKbps > 0 ? '$format · $bitrateKbps kbps' : format;
+}
+
+class Artist {
+  final String name;
+  final String? artUrl;
+  const Artist(this.name, this.artUrl);
+}
+
+class Album {
+  final String title;
+  final String artist;
+  final String url;
+  final String? artUrl;
+  const Album({required this.title, required this.artist, required this.url, this.artUrl});
+}
+
+/// Folder penyimpanan aplikasi (dari Android).
+class AppDirs {
+  final String files;
+
+  /// Tidak ikut backup otomatis Google (untuk file besar).
+  final String noBackup;
+
+  /// Boleh dihapus sistem kapan saja saat memori HP penuh.
+  final String cache;
+  const AppDirs({required this.files, required this.noBackup, required this.cache});
 }
 
 class SourceException implements Exception {
@@ -41,26 +71,113 @@ class SourceException implements Exception {
 class YoutubeSource {
   static const _channel = MethodChannel('archivemusic/youtube');
 
-  Future<List<Song>> search(String query) async {
+  Future<List<Map<dynamic, dynamic>>> _list(
+      String method, Map<String, dynamic> args, String failure) async {
     try {
-      final result = await _channel
-          .invokeListMethod<Map<dynamic, dynamic>>('search', {'query': query});
-      return (result ?? const [])
-          .map((m) => Song(
-                videoId: m['videoId'] as String?,
-                title: m['title'] as String? ?? 'Tanpa judul',
-                artist: m['artist'] as String? ?? 'Unknown',
-                artUrl: m['thumbnail'] as String?,
-                durationSec: (m['durationSec'] as num?)?.toInt(),
-              ))
-          .where((s) => s.videoId != null)
-          .toList();
+      return await _channel.invokeListMethod<Map<dynamic, dynamic>>(method, args) ??
+          const [];
     } on PlatformException catch (e) {
-      throw SourceException('Gagal mencari: ${e.message}');
+      throw SourceException('$failure: ${e.message}');
     } on MissingPluginException {
       throw const SourceException(
           'Sumber YouTube hanya tersedia di aplikasi Android.');
     }
+  }
+
+  static Iterable<Song> _songs(List<Map<dynamic, dynamic>> items) => items
+      .map((m) => Song(
+            videoId: m['videoId'] as String?,
+            title: m['title'] as String? ?? 'Tanpa judul',
+            artist: m['artist'] as String? ?? 'Unknown',
+            artUrl: m['thumbnail'] as String?,
+            durationSec: (m['durationSec'] as num?)?.toInt(),
+          ))
+      .where((s) => s.videoId != null);
+
+  Future<List<Song>> search(String query) async =>
+      _songs(await _list('search', {'query': query}, 'Gagal mencari')).toList();
+
+  /// Lagu yang mirip dengan [videoId] (radio YouTube Music).
+  Future<List<Song>> mix(String videoId) async =>
+      _songs(await _list('mix', {'videoId': videoId}, 'Gagal memuat radio'))
+          .map(tidyVideoSong)
+          .toList();
+
+  Future<List<Artist>> searchArtists(String query) async =>
+      (await _list('searchArtists', {'query': query}, 'Gagal mencari artis'))
+          .map((m) => Artist(m['name'] as String? ?? 'Unknown', m['thumbnail'] as String?))
+          .toList();
+
+  Future<List<Album>> searchAlbums(String query) async =>
+      (await _list('searchAlbums', {'query': query}, 'Gagal mencari album'))
+          .map((m) => Album(
+                title: m['title'] as String? ?? 'Tanpa judul',
+                artist: m['artist'] as String? ?? 'Unknown',
+                url: m['url'] as String,
+                artUrl: m['thumbnail'] as String?,
+              ))
+          .toList();
+
+  /// Isi album. Nama artis & cover mengikuti albumnya, karena data per lagu
+  /// dari YouTube memakai nama channel dan gambar video.
+  Future<List<Song>> albumSongs(Album album) async =>
+      _songs(await _list('album', {'url': album.url}, 'Gagal membuka album'))
+          .map((s) => Song(
+                videoId: s.videoId,
+                title: s.title,
+                artist: album.artist,
+                artUrl: album.artUrl ?? s.artUrl,
+                durationSec: s.durationSec,
+              ))
+          .toList();
+
+  /// Null kalau bukan di Android (mis. saat tes).
+  Future<AppDirs?> dirs() async {
+    try {
+      final m = await _channel.invokeMapMethod<String, String>('dirs');
+      if (m == null) return null;
+      return AppDirs(files: m['files']!, noBackup: m['noBackup']!, cache: m['cache']!);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// False kalau HP tidak mendukung equalizer.
+  Future<bool> applyEqualizer({
+    required int? session,
+    required bool enabled,
+    required List<int> gains,
+    required int bass,
+  }) async {
+    try {
+      return await _channel.invokeMethod<bool>('equalizer', {
+            'session': session,
+            'enabled': enabled,
+            'gains': gains,
+            'bass': bass,
+          }) ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> updateWidget(Song? song, {required bool playing, String? art}) async {
+    try {
+      await _channel.invokeMethod<void>('widget', {
+        'title': song?.title,
+        'artist': song?.artist,
+        'art': art,
+        'playing': playing,
+      });
+    } catch (_) {}
+  }
+
+  /// Perintah dari widget: previous, toggle, next, refreshWidget.
+  void onControl(void Function(String command) handler) {
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'control') handler(call.arguments as String);
+    });
   }
 
   /// [urgent]: ketukan pengguna; membatalkan permintaan urgent sebelumnya.

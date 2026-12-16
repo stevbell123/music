@@ -26,11 +26,13 @@ class SongTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: controller,
+      listenable: Listenable.merge([controller, controller.offline]),
       builder: (context, _) {
         final loading = controller.isLoadingSong(song);
         final playing = controller.currentSong == song;
         final fav = controller.isFavorite(song);
+        final saved = controller.offline.isDownloaded(song);
+        final progress = controller.offline.progressOf(song);
         final subtitle = [song.artist, song.durationText]
             .where((s) => s.isNotEmpty && s != 'Unknown')
             .join(' · ');
@@ -61,10 +63,35 @@ class SongTile extends StatelessWidget {
               style: TextStyle(
                   color: playing ? context.accent : Colors.white,
                   fontWeight: FontWeight.w500)),
-          subtitle: Text(subtitle.isEmpty ? 'ArchiveMusic' : subtitle,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white54, fontSize: 13)),
+          subtitle: Row(
+            children: [
+              if (saved)
+                Padding(
+                  padding: const EdgeInsets.only(right: 4),
+                  child: Icon(Icons.download_done_rounded,
+                      size: 15, color: context.accent, semanticLabel: 'Sudah diunduh'),
+                )
+              else if (progress != null)
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: SizedBox(
+                    width: 12,
+                    height: 12,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        value: progress,
+                        backgroundColor: Colors.white24,
+                        color: context.accent),
+                  ),
+                ),
+              Expanded(
+                child: Text(subtitle.isEmpty ? 'ArchiveMusic' : subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white54, fontSize: 13)),
+              ),
+            ],
+          ),
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
