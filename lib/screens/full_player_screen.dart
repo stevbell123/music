@@ -6,6 +6,7 @@ import '../models/song.dart';
 import '../player/player_controller.dart';
 import '../services/metadata_service.dart';
 import '../widgets/lyrics_view.dart';
+import '../widgets/play_button_spinner.dart';
 import '../widgets/player_sheets.dart';
 
 /// Layar pemutar penuh. Semua data diambil langsung dari controller,
@@ -21,6 +22,9 @@ class FullPlayerScreen extends StatefulWidget {
 class _FullPlayerScreenState extends State<FullPlayerScreen> {
   String? _lyricsKey;
   Future<Lyrics>? _lyricsFuture;
+
+  /// Posisi jari saat menggeser bar (ms). Seek baru dikirim saat dilepas.
+  double? _dragMs;
 
   PlayerController get _c => widget.controller;
   AudioPlayer get _player => _c.player;
@@ -192,8 +196,18 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
     return StreamBuilder<Duration>(
       stream: _player.positionStream,
       builder: (context, snapshot) {
-        final position = snapshot.data ?? Duration.zero;
-        final duration = _player.duration ?? Duration.zero;
+        // Selama lagu baru disiapkan, pemutar masih memegang lagu lama.
+        final loading = _c.isLoading;
+        final duration = loading
+            ? Duration(seconds: _c.currentSong?.durationSec ?? 0)
+            : _player.duration ?? Duration.zero;
+        if (loading) _dragMs = null;
+        final drag = _dragMs;
+        final position = loading
+            ? Duration.zero
+            : drag != null
+                ? Duration(milliseconds: drag.toInt())
+                : snapshot.data ?? Duration.zero;
         final max = duration.inMilliseconds > 0 ? duration.inMilliseconds.toDouble() : 1.0;
         return Column(
           children: [
@@ -203,12 +217,19 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                 activeTrackColor: Colors.white,
                 inactiveTrackColor: Colors.white.withValues(alpha: 0.2),
                 thumbColor: Colors.white,
+                disabledActiveTrackColor: Colors.white,
+                disabledInactiveTrackColor: Colors.white.withValues(alpha: 0.2),
+                disabledThumbColor: Colors.white,
               ),
               child: Slider(
                 min: 0,
                 max: max,
                 value: position.inMilliseconds.toDouble().clamp(0.0, max),
-                onChanged: (v) => _player.seek(Duration(milliseconds: v.toInt())),
+                onChanged: loading ? null : (v) => setState(() => _dragMs = v),
+                onChangeEnd: (v) {
+                  _player.seek(Duration(milliseconds: v.toInt()));
+                  setState(() => _dragMs = null);
+                },
               ),
             ),
             Row(
@@ -296,12 +317,14 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                   height: 70,
                   width: 70,
                   decoration: BoxDecoration(shape: BoxShape.circle, color: context.accent),
-                  child: IconButton(
-                    iconSize: 40,
-                    icon: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                        color: Colors.black),
-                    onPressed: playing ? _player.pause : _player.play,
-                  ),
+                  child: _c.isLoading
+                      ? const PlayButtonSpinner(size: 70, color: Colors.black)
+                      : IconButton(
+                          iconSize: 40,
+                          icon: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                              color: Colors.black),
+                          onPressed: playing ? _player.pause : _player.play,
+                        ),
                 );
               },
             ),

@@ -23,6 +23,9 @@ import org.schabi.newpipe.extractor.stream.DeliveryMethod;
 import org.schabi.newpipe.extractor.stream.StreamInfo;
 import org.schabi.newpipe.extractor.stream.StreamInfoItem;
 
+import java.io.IOException;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -31,6 +34,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 
 import io.flutter.plugin.common.MethodCall;
 import io.flutter.plugin.common.MethodChannel;
@@ -40,17 +45,23 @@ import io.flutter.plugin.common.MethodChannel;
  *
  * Method:
  *  - search {query}            -> List lagu dari YouTube Music
- *  - stream {videoId, quality} -> URL audio + header yang dibutuhkan pemutar
+ *  - stream {videoId, quality, urgent} -> URL audio + header untuk pemutar.
+ *    urgent = ketukan pengguna; permintaan urgent yang lebih lama dibatalkan
  *  - version                   -> versi NewPipeExtractor (untuk layar tes)
  *  - isMetered                 -> true kalau pakai data seluler / hotspot berbayar
  */
 final class YoutubeBridge implements MethodChannel.MethodCallHandler {
     static final String EXTRACTOR_VERSION = "v0.27.1";
 
+    /** YouTube kadang menolak link (403); link baru biasanya diterima. */
+    private static final int MAX_LINK_ATTEMPTS = 4;
+    private static final int PROBE_TIMEOUT_MS = 5_000;
+
     private static volatile boolean initialized = false;
 
     private final Context context;
-    private final ExecutorService executor = Executors.newFixedThreadPool(3);
+    private final ExecutorService executor = Executors.newFixedThreadPool(6);
+    private final AtomicInteger latestUrgent = new AtomicInteger();
     private final Handler main = new Handler(Looper.getMainLooper());
 
     YoutubeBridge(Context context) {
@@ -80,7 +91,10 @@ final class YoutubeBridge implements MethodChannel.MethodCallHandler {
             case "stream": {
                 final String videoId = call.argument("videoId");
                 final String quality = call.argument("quality");
-                run(result, () -> stream(videoId, quality == null ? "high" : quality));
+                final boolean urgent = Boolean.TRUE.equals(call.argument("urgent"));
+                final int ticket = urgent ? latestUrgent.incrementAndGet() : 0;
+                run(result, () -> stream(videoId, quality == null ? "high" : quality,
+                        () -> urgent && ticket != latestUrgent.get()));
                 break;
             }
             case "isMetered": {
@@ -151,10 +165,56 @@ final class YoutubeBridge implements MethodChannel.MethodCallHandler {
         return out;
     }
 
-    private Map<String, Object> stream(String videoId, String quality) throws Exception {
+    private Map<String, Object> stream(String videoId, String quality,
+                                       BooleanSupplier cancelled) throws Exception {
         if (videoId == null || videoId.isEmpty()) {
             throw new IllegalArgumentException("videoId kosong");
         }
+        String problem = "";
+        for (int attempt = 0; attempt < MAX_LINK_ATTEMPTS; attempt++) {
+            if (cancelled.getAsBoolean()) throw new IOException("dibatalkan");
+            final Map<String, Object> map = extractStream(videoId, quality);
+            try {
+                final long length = probeLength(
+                        (String) map.get("url"), (String) map.get("userAgent"));
+                map.put("contentLength", length);
+                return map;
+            } catch (IOException e) {
+                problem = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+            }
+        }
+        throw new IOException("Server audio YouTube menolak (" + problem + ")");
+    }
+
+    /**
+     * Uji link dengan meminta 2 byte pertama. Mengembalikan ukuran seluruh
+     * file, atau melempar IOException kalau link ditolak.
+     */
+    private static long probeLength(String url, @Nullable String userAgent) throws IOException {
+        final HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+        try {
+            conn.setConnectTimeout(PROBE_TIMEOUT_MS);
+            conn.setReadTimeout(PROBE_TIMEOUT_MS);
+            conn.setRequestProperty("Accept-Encoding", "identity");
+            conn.setRequestProperty("Range", "bytes=0-1");
+            if (userAgent != null) conn.setRequestProperty("User-Agent", userAgent);
+            final int code = conn.getResponseCode();
+            // Contoh: "bytes 0-1/3347570"
+            final String range = conn.getHeaderField("Content-Range");
+            if (code != HttpURLConnection.HTTP_PARTIAL || range == null) {
+                throw new IOException("HTTP " + code);
+            }
+            try {
+                return Long.parseLong(range.substring(range.lastIndexOf('/') + 1).trim());
+            } catch (NumberFormatException e) {
+                throw new IOException("ukuran file tidak diketahui", e);
+            }
+        } finally {
+            conn.disconnect();
+        }
+    }
+
+    private Map<String, Object> extractStream(String videoId, String quality) throws Exception {
         final StreamInfo info = StreamInfo.getInfo(ServiceList.YouTube,
                 "https://www.youtube.com/watch?v=" + videoId);
 
@@ -194,6 +254,8 @@ final class YoutubeBridge implements MethodChannel.MethodCallHandler {
         map.put("url", url);
         map.put("bitrateKbps", chosen.getAverageBitrate() > 0 ? chosen.getAverageBitrate() : 0);
         map.put("format", chosen.getFormat() != null ? chosen.getFormat().getName() : "?");
+        map.put("mimeType", chosen.getFormat() != null
+                ? chosen.getFormat().getMimeType() : "audio/mp4");
         map.put("itag", chosen.getItag());
         map.put("title", info.getName());
         map.put("artist", cleanArtist(info.getUploaderName()));

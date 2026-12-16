@@ -12,6 +12,10 @@ class ResolvedStream {
   final Map<String, String> headers;
   final int bitrateKbps;
   final String format;
+  final String mimeType;
+
+  /// Ukuran file audio dalam byte.
+  final int contentLength;
   final Song song;
 
   const ResolvedStream({
@@ -19,6 +23,8 @@ class ResolvedStream {
     required this.headers,
     required this.bitrateKbps,
     required this.format,
+    required this.mimeType,
+    required this.contentLength,
     required this.song,
   });
 }
@@ -57,12 +63,15 @@ class YoutubeSource {
     }
   }
 
-  Future<ResolvedStream> resolve(Song song, AudioQuality quality) async {
+  /// [urgent]: ketukan pengguna; membatalkan permintaan urgent sebelumnya.
+  Future<ResolvedStream> resolve(Song song, AudioQuality quality,
+      {bool urgent = false}) async {
     final id = song.videoId;
     if (id == null) throw const SourceException('Lagu tidak punya videoId');
     try {
       final m = await _channel.invokeMapMethod<String, dynamic>('stream', {
         'videoId': id,
+        'urgent': urgent,
         'quality': switch (quality) {
           AudioQuality.saver => 'saver',
           AudioQuality.balanced => 'balanced',
@@ -79,6 +88,8 @@ class YoutubeSource {
         // NewPipe memberi bitrate dalam kbps.
         bitrateKbps: bitrate,
         format: m['format'] as String? ?? '?',
+        mimeType: m['mimeType'] as String? ?? 'audio/mp4',
+        contentLength: (m['contentLength'] as num).toInt(),
         song: song.copyWith(
           artUrl: song.artUrl ?? m['thumbnail'] as String?,
           durationSec: song.durationSec ?? (m['durationSec'] as num?)?.toInt(),
