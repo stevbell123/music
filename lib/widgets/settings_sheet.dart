@@ -2,8 +2,11 @@ import 'package:flutter/material.dart';
 
 import '../core/theme/app_theme.dart';
 import '../player/player_controller.dart';
+import '../services/offline_store.dart';
 import '../services/update_service.dart';
 import '../services/youtube_source.dart';
+import 'backup_actions.dart';
+import 'equalizer_sheet.dart';
 import 'update_dialog.dart';
 
 /// Pengaturan: kualitas audio, tes sumber, info versi, cek update.
@@ -91,7 +94,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
         child: ListenableBuilder(
-          listenable: _c,
+          listenable: Listenable.merge([_c, _c.offline]),
           builder: (context, _) => Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -123,6 +126,35 @@ class _SettingsSheetState extends State<SettingsSheet> {
                     style: TextStyle(color: Colors.white38, fontSize: 12)),
               ),
               const Divider(color: Colors.white12),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                secondary: Icon(Icons.sensors_rounded, color: context.accent),
+                title: const Text('Radio', style: TextStyle(color: Colors.white)),
+                subtitle: const Text('Lanjut ke lagu yang mirip saat antrean habis',
+                    style: TextStyle(color: Colors.white54, fontSize: 12)),
+                value: _c.radioEnabled,
+                onChanged: _c.setRadio,
+              ),
+              _tile(
+                Icons.equalizer_rounded,
+                'Equalizer',
+                _c.equalizer.enabled
+                    ? 'Nyala · ${_c.equalizer.presetName ?? 'Atur sendiri'}'
+                    : 'Mati',
+                () => showEqualizerSheet(context, _c),
+              ),
+              if (_c.offline.available) ...[
+                const Divider(color: Colors.white12),
+                _cacheSection(),
+              ],
+              const Divider(color: Colors.white12),
+              _tile(Icons.save_alt_rounded, 'Cadangkan data',
+                  'Simpan favorit, playlist, dan riwayat ke satu file',
+                  () => backupLibrary(context, _c)),
+              _tile(Icons.settings_backup_restore_rounded, 'Pulihkan data',
+                  'Gabungkan dari file cadangan, tidak ada yang dihapus',
+                  () => restoreLibrary(context, _c)),
+              const Divider(color: Colors.white12),
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: Icon(Icons.network_check_rounded, color: context.accent),
@@ -150,7 +182,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
                 contentPadding: EdgeInsets.zero,
                 leading: Icon(Icons.history_toggle_off_rounded, color: context.accent),
                 title: const Text('Hapus riwayat putar', style: TextStyle(color: Colors.white)),
-                subtitle: const Text('Rekomendasi akan dimulai dari awal',
+                subtitle: const Text('Rekap dan rekomendasi dimulai dari awal',
                     style: TextStyle(color: Colors.white54, fontSize: 12)),
                 onTap: () async {
                   await _c.clearHistory();
@@ -177,6 +209,61 @@ class _SettingsSheetState extends State<SettingsSheet> {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _tile(IconData icon, String title, String subtitle, VoidCallback onTap) => ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: Icon(icon, color: context.accent),
+        title: Text(title, style: const TextStyle(color: Colors.white)),
+        subtitle: Text(subtitle, style: const TextStyle(color: Colors.white54, fontSize: 12)),
+        onTap: onTap,
+      );
+
+  static const _cacheChoices = {
+    0: 'Mati',
+    100 * 1024 * 1024: '100 MB',
+    OfflineStore.defaultCacheLimit: '300 MB',
+    1024 * 1024 * 1024: '1 GB',
+  };
+
+  Widget _cacheSection() {
+    final offline = _c.offline;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(Icons.cached_rounded, color: context.accent),
+          title: const Text('Cache lagu', style: TextStyle(color: Colors.white)),
+          subtitle: Text(
+              'Lagu yang selesai diputar disimpan, jadi putar ulang tidak memakai kuota. '
+              'Terpakai ${formatBytes(offline.cacheBytes)}.',
+              style: const TextStyle(color: Colors.white54, fontSize: 12)),
+          trailing: TextButton(
+            onPressed: offline.cacheBytes == 0 ? null : offline.clearCache,
+            child: const Text('Kosongkan'),
+          ),
+        ),
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final choice in _cacheChoices.entries)
+              ChoiceChip(
+                label: Text(choice.value),
+                selected: offline.cacheLimit == choice.key,
+                showCheckmark: false,
+                selectedColor: context.accent,
+                backgroundColor: Colors.white10,
+                side: BorderSide.none,
+                labelStyle: TextStyle(
+                    color: offline.cacheLimit == choice.key ? Colors.black : Colors.white),
+                onSelected: (_) => offline.setCacheLimit(choice.key),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+      ],
     );
   }
 

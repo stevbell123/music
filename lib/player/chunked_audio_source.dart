@@ -4,6 +4,8 @@ import 'dart:math';
 
 import 'package:just_audio/just_audio.dart';
 
+import 'cache_writer.dart';
+
 /// Sumber audio yang mengunduh per potongan (header `Range` terbatas).
 ///
 /// Server audio YouTube memperlambat permintaan tanpa batas akhir (yang
@@ -18,6 +20,7 @@ class ChunkedAudioSource extends StreamAudioSource {
     required this.contentType,
     this.headers = const {},
     this.refresh,
+    this.cache,
     this.chunkSize = 512 * 1024,
     this.burstChunks = 4,
     this.pace = const Duration(seconds: 5),
@@ -39,6 +42,9 @@ class ChunkedAudioSource extends StreamAudioSource {
   /// Minta link baru saat link lama ditolak di tengah lagu. Null kalau
   /// link baru menunjuk ke file yang berbeda.
   final Future<Uri?> Function()? refresh;
+
+  /// Kalau diisi, audio yang diterima ikut disimpan ke file.
+  final CacheWriter? cache;
 
   final int chunkSize;
 
@@ -73,6 +79,7 @@ class ChunkedAudioSource extends StreamAudioSource {
       try {
         final response = await _get(position, chunkEnd);
         await for (final data in response.timeout(_timeout)) {
+          cache?.write(position, data);
           position += data.length;
           yield data;
         }

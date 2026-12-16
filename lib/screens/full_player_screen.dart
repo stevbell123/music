@@ -5,9 +5,14 @@ import '../core/theme/app_theme.dart';
 import '../models/song.dart';
 import '../player/player_controller.dart';
 import '../services/metadata_service.dart';
+import '../widgets/cover_image.dart';
+import '../widgets/equalizer_sheet.dart';
 import '../widgets/lyrics_view.dart';
 import '../widgets/play_button_spinner.dart';
 import '../widgets/player_sheets.dart';
+import '../widgets/song_actions.dart';
+import 'artist_screen.dart';
+import 'lyric_card_screen.dart';
 
 /// Layar pemutar penuh. Semua data diambil langsung dari controller,
 /// jadi judul, cover, warna, dan favorit ikut berubah saat lagu ganti.
@@ -62,12 +67,45 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
               ),
             ),
             const SizedBox(height: 20),
-            Text(song.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Colors.white)),
-            Text(song.artist,
-                style: TextStyle(fontSize: 14, color: Colors.white.withValues(alpha: 0.7))),
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(song.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 22, fontWeight: FontWeight.bold, color: Colors.white)),
+                      Text(song.artist,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              fontSize: 14, color: Colors.white.withValues(alpha: 0.7))),
+                    ],
+                  ),
+                ),
+                FutureBuilder<Lyrics>(
+                  future: future,
+                  builder: (context, snapshot) {
+                    final lyrics = snapshot.data;
+                    if (lyrics == null || identical(lyrics, Lyrics.notFound)) {
+                      return const SizedBox.shrink();
+                    }
+                    return IconButton(
+                      tooltip: 'Buat kartu lirik',
+                      icon: const Icon(Icons.ios_share_rounded, color: Colors.white),
+                      onPressed: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                              builder: (_) => LyricCardScreen(
+                                  song: song, lyrics: lyrics, colors: _c.themeColors.value))),
+                    );
+                  },
+                ),
+              ],
+            ),
             const SizedBox(height: 12),
             Expanded(
               child: FutureBuilder<Lyrics>(
@@ -117,10 +155,27 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
             child: Column(
               children: [
-                IconButton(
-                  icon: Icon(Icons.keyboard_arrow_down_rounded,
-                      color: Colors.white.withValues(alpha: 0.8), size: 32),
-                  onPressed: () => Navigator.pop(context),
+                Row(
+                  children: [
+                    IconButton(
+                      tooltip: 'Tutup',
+                      icon: Icon(Icons.keyboard_arrow_down_rounded,
+                          color: Colors.white.withValues(alpha: 0.8), size: 32),
+                      onPressed: () => Navigator.pop(context),
+                    ),
+                    const Spacer(),
+                    IconButton(
+                      tooltip: 'Equalizer',
+                      icon: Icon(Icons.equalizer_rounded,
+                          color: _c.equalizer.enabled ? context.accent : Colors.white70),
+                      onPressed: () => showEqualizerSheet(context, _c),
+                    ),
+                    IconButton(
+                      tooltip: 'Menu lagu',
+                      icon: const Icon(Icons.more_vert_rounded, color: Colors.white70),
+                      onPressed: () => showSongActions(context, _c, song),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 12),
                 Flexible(
@@ -137,9 +192,9 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                         borderRadius: BorderRadius.circular(16),
                         child: song.artUrl == null
                             ? Container(color: Colors.white10)
-                            : Image.network(song.artUrl!,
+                            : Image(
+                                image: ResizeImage(coverProvider(song.artUrl!), width: 900),
                                 fit: BoxFit.cover,
-                                cacheWidth: 900,
                                 gaplessPlayback: true,
                                 errorBuilder: (_, __, ___) => Container(color: Colors.white10)),
                       ),
@@ -157,10 +212,14 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Colors.white)),
-                          Text(song.artist,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 16, color: Colors.white.withValues(alpha: 0.7))),
+                          GestureDetector(
+                            onTap: () => openArtist(context, _c, song.artist),
+                            child: Text(song.artist,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                    fontSize: 16, color: Colors.white.withValues(alpha: 0.7))),
+                          ),
                           if (_c.currentStreamInfo != null)
                             Padding(
                               padding: const EdgeInsets.only(top: 4),
@@ -197,17 +256,12 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
       stream: _player.positionStream,
       builder: (context, snapshot) {
         // Selama lagu baru disiapkan, pemutar masih memegang lagu lama.
-        final loading = _c.isLoading;
-        final duration = loading
-            ? Duration(seconds: _c.currentSong?.durationSec ?? 0)
-            : _player.duration ?? Duration.zero;
-        if (loading) _dragMs = null;
+        final canSeek = _c.canSeek;
+        final duration = _c.shownDuration;
+        if (!canSeek) _dragMs = null;
         final drag = _dragMs;
-        final position = loading
-            ? Duration.zero
-            : drag != null
-                ? Duration(milliseconds: drag.toInt())
-                : snapshot.data ?? Duration.zero;
+        final position =
+            drag != null ? Duration(milliseconds: drag.toInt()) : _c.shownPosition;
         final max = duration.inMilliseconds > 0 ? duration.inMilliseconds.toDouble() : 1.0;
         return Column(
           children: [
@@ -225,7 +279,7 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                 min: 0,
                 max: max,
                 value: position.inMilliseconds.toDouble().clamp(0.0, max),
-                onChanged: loading ? null : (v) => setState(() => _dragMs = v),
+                onChanged: !canSeek ? null : (v) => setState(() => _dragMs = v),
                 onChangeEnd: (v) {
                   _player.seek(Duration(milliseconds: v.toInt()));
                   setState(() => _dragMs = null);
@@ -307,7 +361,7 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
             IconButton(
               iconSize: 40,
               icon: const Icon(Icons.skip_previous_rounded, color: Colors.white),
-              onPressed: _c.skipPrevious,
+              onPressed: () => guarded(context, _c.skipPrevious),
             ),
             StreamBuilder<bool>(
               stream: _player.playingStream,
@@ -323,7 +377,7 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                           iconSize: 40,
                           icon: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
                               color: Colors.black),
-                          onPressed: playing ? _player.pause : _player.play,
+                          onPressed: () => guarded(context, _c.togglePlay),
                         ),
                 );
               },
@@ -331,7 +385,7 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
             IconButton(
               iconSize: 40,
               icon: Icon(Icons.skip_next_rounded, color: hasNext ? Colors.white : Colors.white30),
-              onPressed: hasNext ? _c.skipNext : null,
+              onPressed: hasNext ? () => guarded(context, _c.skipNext) : null,
             ),
             StreamBuilder<LoopMode>(
               stream: _player.loopModeStream,

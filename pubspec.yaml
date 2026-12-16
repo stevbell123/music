@@ -16,7 +16,7 @@ dependencies:
   
   just_audio: ^0.9.36
   audio_session: ^0.1.16
-  just_audio_background: ^0.0.1-beta.13
+  audio_service: ^0.18.15
   shared_preferences: ^2.5.5
   palette_generator: ^0.3.3+7
   package_info_plus: ^8.3.0

@@ -3,8 +3,13 @@ import 'package:flutter/material.dart';
 import '../core/theme/app_theme.dart';
 import '../models/song.dart';
 import '../player/player_controller.dart';
+import '../services/youtube_source.dart';
+import '../widgets/cover_image.dart';
 import '../widgets/home_widgets.dart';
 import '../widgets/song_tile.dart';
+import 'artist_screen.dart';
+
+enum _Kind { songs, albums, artists }
 
 /// Pencarian YouTube Music dengan daftar hasil, riwayat pencarian,
 /// dan kategori untuk dijelajahi.
@@ -19,7 +24,10 @@ class SearchScreen extends StatefulWidget {
 
 class SearchScreenState extends State<SearchScreen> {
   final TextEditingController _text = TextEditingController();
-  List<Song> _results = [];
+  _Kind _kind = _Kind.songs;
+
+  /// Song, Album, atau Artist, sesuai [_kind].
+  List<Object> _results = [];
   List<String> _history = [];
   bool _searching = false;
   bool _hasSearched = false;
@@ -74,7 +82,12 @@ class SearchScreenState extends State<SearchScreen> {
     });
     _rememberQuery(query);
     try {
-      final results = await widget.controller.search(query);
+      final source = widget.controller.source;
+      final List<Object> results = await switch (_kind) {
+        _Kind.songs => widget.controller.search(query),
+        _Kind.albums => source.searchAlbums(query),
+        _Kind.artists => source.searchArtists(query),
+      };
       if (!mounted || id != _requestId) return;
       setState(() => _results = results);
     } catch (e) {
@@ -127,10 +140,70 @@ class SearchScreenState extends State<SearchScreen> {
               onSubmitted: (_) => _search(),
             ),
           ),
+          if (_hasSearched) _buildKinds(),
           Expanded(child: _buildBody()),
         ],
       ),
     );
+  }
+
+  Widget _buildKinds() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: Wrap(
+        spacing: 8,
+        children: [
+          for (final (kind, label) in const [
+            (_Kind.songs, 'Lagu'),
+            (_Kind.albums, 'Album'),
+            (_Kind.artists, 'Artis'),
+          ])
+            ChoiceChip(
+              label: Text(label),
+              selected: _kind == kind,
+              showCheckmark: false,
+              selectedColor: context.accent,
+              backgroundColor: Colors.white10,
+              side: BorderSide.none,
+              labelStyle: TextStyle(color: _kind == kind ? Colors.black : Colors.white),
+              onSelected: (_) {
+                if (_kind == kind) return;
+                setState(() {
+                  _kind = kind;
+                  _results = [];
+                });
+                _search();
+              },
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _resultTile(Object item) {
+    final c = widget.controller;
+    Widget tile(String title, String subtitle, String? art, double radius, VoidCallback onTap) =>
+        ListTile(
+          leading: CoverImage(url: art, fallbackTitle: title, size: 52, radius: radius),
+          title: Text(title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w500)),
+          subtitle: Text(subtitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white54, fontSize: 13)),
+          trailing: const Icon(Icons.chevron_right_rounded, color: Colors.white38),
+          onTap: onTap,
+        );
+    return switch (item) {
+      Album album => tile(album.title, 'Album · ${album.artist}', album.artUrl, 6,
+          () => openAlbum(context, c, album)),
+      Artist artist =>
+        tile(artist.name, 'Artis', artist.artUrl, 26, () => openArtist(context, c, artist.name)),
+      Song song => SongTile(song: song, controller: c, onTap: () => widget.onPlaySong(song)),
+      _ => const SizedBox.shrink(),
+    };
   }
 
   Widget _buildBody() {
@@ -157,11 +230,7 @@ class SearchScreenState extends State<SearchScreen> {
     return ListView.builder(
       padding: const EdgeInsets.only(bottom: 90),
       itemCount: _results.length,
-      itemBuilder: (context, i) => SongTile(
-        song: _results[i],
-        controller: widget.controller,
-        onTap: () => widget.onPlaySong(_results[i]),
-      ),
+      itemBuilder: (context, i) => _resultTile(_results[i]),
     );
   }
 

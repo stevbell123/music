@@ -1,6 +1,16 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../services/metadata_service.dart';
+import '../services/offline_store.dart';
+
+/// Gambar cover: dari HP kalau lagunya sudah diunduh, kalau tidak internet.
+ImageProvider coverProvider(String url) {
+  final path = OfflineStore.artFiles[url];
+  if (path != null) return FileImage(File(path));
+  return NetworkImage(url);
+}
 
 /// Gambar cover yang ringan: di-decode sesuai ukuran tampil
 /// (cacheWidth), jadi hemat RAM walau daftar lagunya panjang.
@@ -33,11 +43,10 @@ class CoverImage extends StatelessWidget {
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(radius),
-      child: Image.network(
-        url ?? placeholderArt(fallbackTitle),
+      child: Image(
+        image: ResizeImage(coverProvider(url ?? placeholderArt(fallbackTitle)), width: px),
         width: size,
         height: size,
-        cacheWidth: px,
         fit: BoxFit.cover,
         gaplessPlayback: true,
         frameBuilder: (context, child, frame, sync) => sync

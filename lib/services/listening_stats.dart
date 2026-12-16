@@ -36,7 +36,10 @@ class RankedArtist {
   const RankedArtist(this.name, this.plays);
 }
 
-class WeeklyRecap {
+/// Rekap untuk satu periode (minggu ini atau satu tahun).
+class Recap {
+  /// Contoh: "Minggu ini" atau "Tahun 2026".
+  final String period;
   final DateTime from;
   final DateTime to;
   final int totalMinutes;
@@ -50,7 +53,11 @@ class WeeklyRecap {
   final String persona;
   final String personaEmoji;
 
-  const WeeklyRecap({
+  /// Bulan (1-12) paling ramai, hanya untuk rekap tahunan.
+  final int? busiestMonth;
+
+  const Recap({
+    required this.period,
     required this.from,
     required this.to,
     required this.totalMinutes,
@@ -61,6 +68,7 @@ class WeeklyRecap {
     required this.peakHour,
     required this.persona,
     required this.personaEmoji,
+    this.busiestMonth,
   });
 
   bool get isEmpty => totalPlays == 0;
@@ -75,10 +83,11 @@ class ListeningStats {
 
   /// Perkiraan lama mendengar tiap kejadian: durasi lagu, tapi tidak
   /// lebih dari jarak ke lagu berikutnya (kalau di-skip).
-  int _listenedSec(int i) {
-    final e = events[i];
+  int _listenedSec(int i) =>
+      listenedSec(events[i], i + 1 < events.length ? events[i + 1].time : DateTime.now());
+
+  static int listenedSec(PlayEvent e, DateTime nextTime) {
     final d = e.durationSec > 0 ? e.durationSec : 180;
-    final nextTime = i + 1 < events.length ? events[i + 1].time : DateTime.now();
     final gap = nextTime.difference(e.time).inSeconds;
     return gap <= 0 ? 0 : (gap < d ? gap : d);
   }
@@ -111,7 +120,7 @@ class ListeningStats {
     return null;
   }
 
-  WeeklyRecap weeklyRecap({DateTime? now}) {
+  Recap weeklyRecap({DateTime? now}) {
     now ??= DateTime.now();
     final from = now.subtract(const Duration(days: 7));
     var seconds = 0;
@@ -142,9 +151,10 @@ class ListeningStats {
     for (var h = 1; h < 24; h++) {
       if (hourCounts[h] > hourCounts[peak]) peak = h;
     }
-    final (persona, emoji) = _persona(peak);
+    final (persona, emoji) = personaFor(peak);
 
-    return WeeklyRecap(
+    return Recap(
+      period: 'Minggu ini',
       from: from,
       to: now,
       totalMinutes: (seconds / 60).round(),
@@ -158,7 +168,7 @@ class ListeningStats {
     );
   }
 
-  static (String, String) _persona(int hour) {
+  static (String, String) personaFor(int hour) {
     if (hour >= 5 && hour < 10) return ('Si Pagi Ceria', '☀️');
     if (hour >= 10 && hour < 15) return ('Pejuang Siang', '🎯');
     if (hour >= 15 && hour < 18) return ('Penikmat Senja', '🌇');
