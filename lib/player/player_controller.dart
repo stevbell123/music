@@ -37,7 +37,9 @@ class PlayerController extends ChangeNotifier {
   final LibraryStorage _storage;
   final RecommendationService _reco;
 
-  final AudioPlayer player = AudioPlayer();
+  /// Header (User-Agent) dikirim langsung oleh ExoPlayer, bukan lewat
+  /// proxy lokal Dart: jauh lebih cepat mulai dan mendukung range request.
+  final AudioPlayer player = AudioPlayer(useProxyForRequestHeaders: false);
   late final SleepTimer sleepTimer;
   final ConcatenatingAudioSource _queue =
       ConcatenatingAudioSource(children: []);
@@ -53,7 +55,7 @@ class PlayerController extends ChangeNotifier {
   final Map<String, (ResolvedStream, DateTime, AudioQuality)> _prefetched = {};
 
   static const _resolveTimeout = Duration(seconds: 25);
-  static const _startTimeout = Duration(seconds: 15);
+  static const _startTimeout = Duration(seconds: 30);
 
   Song? _currentSong;
   String? _currentStreamInfo;
@@ -440,14 +442,31 @@ class PlayerController extends ChangeNotifier {
     );
     try {
       await _queue.add(source);
-      await player.seek(Duration.zero, index: _queue.length - 1).timeout(_startTimeout);
+      final index = _queue.length - 1;
       if (token != _loadToken) return true;
+      // Play dulu, baru pindah lagu: pemutar langsung jalan begitu data
+      // cukup, tidak menunggu seek selesai.
       player.play();
-      await player.processingStateStream
-          .firstWhere((s) => s == ProcessingState.ready || s == ProcessingState.completed)
-          .timeout(_startTimeout);
+      unawaited(player.seek(Duration.zero, index: index).catchError((_) {}));
+
+      // Tunggu lagu INI (bukan lagu sebelumnya) benar-benar siap.
+      try {
+        await player.playbackEventStream
+            .firstWhere((e) =>
+                e.currentIndex == index &&
+                (e.processingState == ProcessingState.ready ||
+                    e.processingState == ProcessingState.completed))
+            .timeout(_startTimeout);
+      } on TimeoutException {
+        // Masih buffering tapi data sudah mengalir: lambat, bukan gagal.
+        if (player.currentIndex != index || player.bufferedPosition <= Duration.zero) {
+          return false;
+        }
+      }
+      if (!player.playing && token == _loadToken) player.play();
+
       // Antrean internal dibuat ramping: link lama cepat kedaluwarsa.
-      if (_queue.length > 4) {
+      if (_queue.length > 4 && player.currentIndex == _queue.length - 1) {
         await _queue.removeRange(0, _queue.length - 2);
       }
       return true;

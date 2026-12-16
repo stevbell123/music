@@ -9,7 +9,7 @@ class AmbientBackground extends StatelessWidget {
   final ValueNotifier<AppColors> colors;
   final Widget child;
 
-  /// Seberapa jauh warna turun ke bawah (0..1).
+  /// Seberapa jauh warna turun ke bawah (0..0.8).
   final double reach;
 
   const AmbientBackground({
@@ -32,8 +32,14 @@ class AmbientBackground extends StatelessWidget {
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: [color ?? value.ambient, const Color(0xFF0A0A0A)],
-              stops: [0, reach],
+              // Beberapa titik warna supaya gradasinya halus (tanpa garis).
+              colors: [
+                color ?? value.ambient,
+                Color.lerp(color ?? value.ambient, const Color(0xFF0A0A0A), 0.45)!,
+                Color.lerp(color ?? value.ambient, const Color(0xFF0A0A0A), 0.8)!,
+                const Color(0xFF0A0A0A),
+              ],
+              stops: [0, reach * 0.45, reach * 0.8, reach * 1.25],
             ),
           ),
           child: child,
