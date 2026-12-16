@@ -15,9 +15,13 @@ class LibraryStorage {
   static const _historyKey = 'play_history_v1';
   static const _searchHistoryKey = 'search_history_v1';
   static const _recoCacheKey = 'reco_cache_v1';
+  static const _playlistsV2Key = 'playlists_v2';
+  static const _playLogKey = 'play_log_v1';
+  static const _moodCacheKey = 'mood_cache_v1';
 
-  /// Batas riwayat supaya penyimpanan tetap kecil.
-  static const maxHistory = 300;
+  /// Batas riwayat & log supaya penyimpanan tetap kecil.
+  static const maxHistory = 500;
+  static const maxPlayLog = 4000;
 
   Future<List<Song>> loadFavorites() async {
     final prefs = await SharedPreferences.getInstance();
@@ -45,19 +49,80 @@ class LibraryStorage {
         _favoritesKey, jsonEncode(songs.map((s) => s.toJson()).toList()));
   }
 
-  /// Format masih sama seperti versi lama: nama playlist -> list judul.
-  /// Akan diubah ke list [Song] saat fitur playlist penuh dikerjakan.
-  Future<Map<String, List<String>>> loadPlaylists() async {
+  /// Playlist: nama -> daftar lagu (urutan dipertahankan).
+  /// Data lama (nama -> list judul) otomatis dimigrasi.
+  Future<Map<String, List<Song>>> loadPlaylists() async {
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_playlistsKey);
-    if (raw == null) return {};
-    final decoded = jsonDecode(raw) as Map<String, dynamic>;
-    return decoded.map((k, v) => MapEntry(k, List<String>.from(v)));
+    final raw = prefs.getString(_playlistsV2Key);
+    if (raw != null) {
+      try {
+        final decoded = jsonDecode(raw) as Map<String, dynamic>;
+        return decoded.map((name, songs) => MapEntry(
+            name,
+            (songs as List)
+                .map((e) => Song.fromJson(Map<String, dynamic>.from(e)))
+                .toList()));
+      } catch (_) {
+        return {};
+      }
+    }
+    final legacy = prefs.getString(_playlistsKey);
+    if (legacy == null) return {};
+    try {
+      final decoded = jsonDecode(legacy) as Map<String, dynamic>;
+      final migrated = decoded.map((name, titles) => MapEntry(
+          name, List<String>.from(titles).map(Song.fromLegacyTitle).toList()));
+      await savePlaylists(migrated);
+      return migrated;
+    } catch (_) {
+      return {};
+    }
   }
 
-  Future<void> savePlaylists(Map<String, List<String>> playlists) async {
+  Future<void> savePlaylists(Map<String, List<Song>> playlists) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_playlistsKey, jsonEncode(playlists));
+    await prefs.setString(
+        _playlistsV2Key,
+        jsonEncode(playlists.map(
+            (name, songs) => MapEntry(name, songs.map((s) => s.toJson()).toList()))));
+  }
+
+  /// Log putar ringkas untuk Kapsul Waktu & Rekap Mingguan:
+  /// setiap item {k: kunci lagu, t: detik epoch, d: durasi detik}.
+  Future<List<Map<String, dynamic>>> loadPlayLog() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_playLogKey);
+    if (raw == null) return [];
+    try {
+      return (jsonDecode(raw) as List)
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<void> savePlayLog(List<Map<String, dynamic>> log) async {
+    final prefs = await SharedPreferences.getInstance();
+    final start = log.length > maxPlayLog ? log.length - maxPlayLog : 0;
+    await prefs.setString(_playLogKey, jsonEncode(log.sublist(start)));
+  }
+
+  /// Cache lagu per mood: {moodId: {day, songs}}.
+  Future<Map<String, dynamic>> loadMoodCache() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_moodCacheKey);
+    if (raw == null) return {};
+    try {
+      return Map<String, dynamic>.from(jsonDecode(raw) as Map);
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> saveMoodCache(Map<String, dynamic> cache) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_moodCacheKey, jsonEncode(cache));
   }
 
   Future<AudioQuality> loadQuality() async {

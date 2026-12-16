@@ -4,20 +4,23 @@ import '../core/theme/app_theme.dart';
 import '../models/song.dart';
 import '../player/player_controller.dart';
 import 'cover_image.dart';
+import 'song_actions.dart';
 
-/// Baris lagu: cover, judul, artis · durasi, tombol favorit.
+/// Baris lagu: cover, judul, artis · durasi, favorit, dan menu ⋮.
 class SongTile extends StatelessWidget {
   final Song song;
   final PlayerController controller;
   final VoidCallback onTap;
-  final Widget? trailing;
+
+  /// Kalau diisi, menu ⋮ punya opsi "Hapus dari playlist".
+  final String? playlistName;
 
   const SongTile({
     super.key,
     required this.song,
     required this.controller,
     required this.onTap,
-    this.trailing,
+    this.playlistName,
   });
 
   @override
@@ -33,7 +36,7 @@ class SongTile extends StatelessWidget {
             .join(' · ');
 
         return ListTile(
-          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+          contentPadding: const EdgeInsets.only(left: 16, right: 4),
           leading: SizedBox(
             width: 52,
             height: 52,
@@ -62,13 +65,26 @@ class SongTile extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(color: Colors.white54, fontSize: 13)),
-          trailing: trailing ??
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
               IconButton(
+                visualDensity: VisualDensity.compact,
                 icon: Icon(fav ? Icons.favorite : Icons.favorite_border,
-                    color: fav ? archiveAccentColor : Colors.white38),
+                    size: 22, color: fav ? archiveAccentColor : Colors.white38),
                 onPressed: () => controller.toggleFavorite(song),
               ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.more_vert_rounded, color: Colors.white54),
+                onPressed: () => showSongActions(context, controller, song,
+                    playlistName: playlistName),
+              ),
+            ],
+          ),
           onTap: loading ? null : onTap,
+          onLongPress: () =>
+              showSongActions(context, controller, song, playlistName: playlistName),
         );
       },
     );

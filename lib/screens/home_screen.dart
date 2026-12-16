@@ -3,17 +3,22 @@ import 'package:flutter/material.dart';
 import '../core/theme/app_theme.dart';
 import '../models/song.dart';
 import '../player/player_controller.dart';
+import '../services/listening_stats.dart';
 import '../widgets/home_widgets.dart';
+import '../widgets/mood_card.dart';
+import 'recap_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   final PlayerController controller;
   final ValueChanged<Song> onPlaySong;
+  final ValueChanged<List<Song>> onPlayAll;
   final ValueChanged<String> onBrowse;
   final VoidCallback onOpenSettings;
   const HomeScreen({
     super.key,
     required this.controller,
     required this.onPlaySong,
+    required this.onPlayAll,
     required this.onBrowse,
     required this.onOpenSettings,
   });
@@ -24,11 +29,23 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   PlayerController get _c => widget.controller;
+  TimeCapsule? _capsule;
 
   @override
   void initState() {
     super.initState();
     _c.loadRecommendations();
+    _c.loadMood();
+    // Dihitung sekali saat dibuka (bukan tiap rebuild) supaya ringan.
+    _capsule = _c.stats.timeCapsule();
+  }
+
+  Future<void> _refresh() async {
+    setState(() => _capsule = _c.stats.timeCapsule());
+    await Future.wait([
+      _c.loadRecommendations(force: true),
+      _c.loadMood(force: true),
+    ]);
   }
 
   String _greeting() {
@@ -53,7 +70,7 @@ class _HomeScreenState extends State<HomeScreen> {
           return RefreshIndicator(
             color: archiveAccentColor,
             backgroundColor: const Color(0xFF1E1E1E),
-            onRefresh: () => _c.loadRecommendations(force: true),
+            onRefresh: _refresh,
             child: ListView(
               padding: const EdgeInsets.only(bottom: 100),
               children: [
@@ -81,6 +98,38 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ),
 
+                // Mood sesuai jam
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
+                  child: MoodCard(
+                    mood: _c.mood,
+                    loading: _c.moodLoading,
+                    onPlay: _c.moodSongs.isEmpty ? null : () => widget.onPlayAll(_c.moodSongs),
+                  ),
+                ),
+                if (_c.moodSongs.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: SongCarousel(
+                        songs: _c.moodSongs, controller: _c, onPlaySong: widget.onPlaySong),
+                  ),
+
+                // Kapsul Waktu
+                if (_capsule != null) ...[
+                  SectionHeader(
+                    title: '🕰️ Kapsul Waktu · ${_capsule!.title}',
+                    subtitle: _capsule!.subtitle,
+                    action: IconButton(
+                      tooltip: 'Putar semua',
+                      icon: const Icon(Icons.play_circle_fill_rounded,
+                          color: archiveAccentColor, size: 32),
+                      onPressed: () => widget.onPlayAll(_capsule!.songs),
+                    ),
+                  ),
+                  SongCarousel(
+                      songs: _capsule!.songs, controller: _c, onPlaySong: widget.onPlaySong),
+                ],
+
                 // Rekomendasi
                 SectionHeader(
                   title: _c.hasHistory ? 'Rekomendasi untukmu' : 'Mulai dari sini',
@@ -107,6 +156,16 @@ class _HomeScreenState extends State<HomeScreen> {
                       title: 'Sering kamu dengar', subtitle: 'Lagu yang paling sering kamu putar'),
                   SongCarousel(songs: top, controller: _c, onPlaySong: widget.onPlaySong),
                 ],
+
+                // Rekap mingguan
+                if (_c.hasHistory)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 24, 16, 0),
+                    child: RecapTeaser(
+                      onTap: () => Navigator.push(context,
+                          MaterialPageRoute(builder: (_) => RecapScreen(controller: _c))),
+                    ),
+                  ),
 
                 // Jelajahi
                 const SectionHeader(title: 'Jelajahi', subtitle: 'Pilih suasana hatimu'),

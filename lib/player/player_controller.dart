@@ -9,13 +9,16 @@ import '../core/theme/app_theme.dart';
 import '../models/play_entry.dart';
 import '../models/song.dart';
 import '../services/library_storage.dart';
+import '../services/listening_stats.dart';
 import '../services/metadata_service.dart';
+import '../services/mood.dart';
 import '../services/recommendation_service.dart';
 import '../services/youtube_source.dart';
+import 'sleep_timer.dart';
 
-/// Satu sumber kebenaran untuk pemutar, favorit, dan pengaturan kualitas.
-/// Semua layar mendengarkan class ini, jadi tampilannya selalu ikut
-/// berubah saat lagu ganti atau favorit berubah.
+/// Satu sumber kebenaran untuk pemutar, antrean, koleksi (favorit &
+/// playlist), riwayat, dan pengaturan. Semua layar mendengarkan class
+/// ini, jadi tampilannya selalu ikut berubah.
 class PlayerController extends ChangeNotifier {
   PlayerController({
     required YoutubeSource source,
@@ -24,7 +27,9 @@ class PlayerController extends ChangeNotifier {
   })  : _source = source,
         _metadata = metadata,
         _storage = storage,
-        _reco = RecommendationService(source, storage);
+        _reco = RecommendationService(source, storage) {
+    sleepTimer = SleepTimer(player);
+  }
 
   final YoutubeSource _source;
   final MetadataService _metadata;
@@ -32,6 +37,7 @@ class PlayerController extends ChangeNotifier {
   final RecommendationService _reco;
 
   final AudioPlayer player = AudioPlayer();
+  late final SleepTimer sleepTimer;
   final ConcatenatingAudioSource _queue =
       ConcatenatingAudioSource(children: []);
   final Random _random = Random();
@@ -41,14 +47,28 @@ class PlayerController extends ChangeNotifier {
   Color _dominantColor = archiveAccentColor;
   String? _loadingKey;
   List<Song> _favorites = [];
+  Map<String, List<Song>> _playlists = {};
   AudioQuality _quality = AudioQuality.auto;
   bool _disposed = false;
 
-  /// Riwayat putar, diurutkan dari yang terakhir diputar.
+  /// Antrean "konteks" (playlist / daftar yang sedang diputar berurutan).
+  List<Song> _context = [];
+  int _contextIndex = -1;
+  bool _shuffle = false;
+
+  /// Riwayat putar ringkas (per lagu) dan log kejadian (per putar).
   List<PlayEntry> _history = [];
+  List<PlayEvent> _playLog = [];
+
   List<Song> _recommendations = [];
   bool _recoLoading = false;
   bool _recoLoaded = false;
+
+  Mood _mood = Mood.forTime(DateTime.now());
+  List<Song> _moodSongs = [];
+  bool _moodLoading = false;
+
+  // ---------------------------------------------------------------- getters
 
   Song? get currentSong => _currentSong;
 
@@ -61,8 +81,21 @@ class PlayerController extends ChangeNotifier {
   AudioQuality get quality => _quality;
   MetadataService get metadata => _metadata;
   YoutubeSource get source => _source;
-
   LibraryStorage get storage => _storage;
+
+  bool get isCurrentFavorite =>
+      _currentSong != null && _favorites.contains(_currentSong);
+  bool isFavorite(Song song) => _favorites.contains(song);
+
+  List<String> get playlistNames => _playlists.keys.toList();
+  List<Song> playlist(String name) => List.unmodifiable(_playlists[name] ?? const []);
+
+  /// Lagu berikutnya di antrean konteks.
+  List<Song> get upNext => _contextIndex < 0
+      ? List.unmodifiable(_context)
+      : List.unmodifiable(_context.sublist(min(_contextIndex + 1, _context.length)));
+  bool get shuffleEnabled => _shuffle;
+  bool get canSkipNext => player.hasNext || upNext.isNotEmpty;
 
   /// Lagu yang baru diputar (unik, terbaru dulu).
   List<Song> recentSongs({int limit = 6}) =>
@@ -80,18 +113,32 @@ class PlayerController extends ChangeNotifier {
   bool get recoLoading => _recoLoading;
   bool get hasHistory => _history.isNotEmpty;
 
-  bool get isCurrentFavorite =>
-      _currentSong != null && _favorites.contains(_currentSong);
-  bool isFavorite(Song song) => _favorites.contains(song);
+  Mood get mood => _mood;
+  List<Song> get moodSongs => List.unmodifiable(_moodSongs);
+  bool get moodLoading => _moodLoading;
+
+  ListeningStats get stats => ListeningStats(
+        _playLog,
+        {for (final e in _history) e.song.key: e.song},
+      );
+
+  // ------------------------------------------------------------------ init
 
   Future<void> init() async {
     await player.setAudioSource(_queue);
     player.sequenceStateStream.listen(_onSequenceState);
+    player.processingStateStream.listen((state) {
+      if (state == ProcessingState.completed) _onCompleted();
+    });
     _favorites = await _storage.loadFavorites();
+    _playlists = await _storage.loadPlaylists();
     _quality = await _storage.loadQuality();
     _history = await _storage.loadHistory();
+    _playLog = (await _storage.loadPlayLog()).map(PlayEvent.fromJson).toList();
     _notify();
   }
+
+  // ------------------------------------------------- rekomendasi & mood
 
   /// Muat rekomendasi (dari cache harian kalau ada).
   Future<void> loadRecommendations({bool force = false}) async {
@@ -109,12 +156,46 @@ class PlayerController extends ChangeNotifier {
     }
   }
 
+  /// Lagu untuk mood sesuai jam sekarang (cache per hari per mood).
+  Future<void> loadMood({bool force = false}) async {
+    final mood = Mood.forTime(DateTime.now());
+    if (_moodLoading) return;
+    if (!force && mood.id == _mood.id && _moodSongs.isNotEmpty) return;
+    _mood = mood;
+    _moodLoading = true;
+    _notify();
+    try {
+      final today = DateTime.now().toIso8601String().substring(0, 10);
+      final cache = await _storage.loadMoodCache();
+      final entry = cache[mood.id];
+      if (!force && entry is Map && entry['day'] == today) {
+        _moodSongs = (entry['songs'] as List)
+            .map((e) => Song.fromJson(Map<String, dynamic>.from(e)))
+            .toList();
+      } else {
+        _moodSongs = (await _source.search(mood.query)).take(15).toList();
+        cache[mood.id] = {
+          'day': today,
+          'songs': _moodSongs.map((s) => s.toJson()).toList(),
+        };
+        await _storage.saveMoodCache(cache);
+      }
+    } catch (_) {
+      // Tetap tampilkan kartu mood tanpa daftar lagu.
+    } finally {
+      _moodLoading = false;
+      _notify();
+    }
+  }
+
   Future<void> clearHistory() async {
     _history = [];
+    _playLog = [];
     _recommendations = [];
     _recoLoaded = false;
     _notify();
     await _storage.saveHistory(_history);
+    await _storage.savePlayLog(const []);
     await _storage.saveRecoCache({});
     loadRecommendations();
   }
@@ -126,9 +207,13 @@ class PlayerController extends ChangeNotifier {
         : _history[index].played(song);
     if (index != -1) _history.removeAt(index);
     _history.insert(0, entry);
+    _playLog.add(PlayEvent(song.key, DateTime.now(), song.durationSec ?? 0));
     _notify();
     await _storage.saveHistory(_history);
+    await _storage.savePlayLog(_playLog.map((e) => e.toJson()).toList());
   }
+
+  // --------------------------------------------------------------- pemutar
 
   void _onSequenceState(SequenceState? state) {
     final tag = state?.currentSource?.tag;
@@ -151,8 +236,9 @@ class PlayerController extends ChangeNotifier {
   Future<void> _updatePalette(Song song) async {
     Color color = archiveAccentColor;
     try {
-      final palette =
-          await PaletteGenerator.fromImageProvider(NetworkImage(song.artUrl!));
+      // Gambar diperkecil dulu supaya hitung warnanya ringan.
+      final palette = await PaletteGenerator.fromImageProvider(
+          ResizeImage(NetworkImage(song.artUrl!), width: 120));
       color = palette.dominantColor?.color ?? archiveAccentColor;
     } catch (_) {}
     // Abaikan hasil kalau lagunya sudah ganti selama proses.
@@ -161,16 +247,102 @@ class PlayerController extends ChangeNotifier {
     _notify();
   }
 
+  /// Lagu selesai dan tidak ada lagu berikutnya di pemutar: lanjut ke
+  /// antrean konteks (playlist), kecuali sleep timer minta berhenti.
+  void _onCompleted() {
+    if (sleepTimer.shouldStopBeforeNext()) return;
+    if (!player.hasNext && upNext.isNotEmpty) {
+      _playContextAt(_contextIndex + 1).catchError((_) {});
+    }
+  }
+
   Future<List<Song>> search(String query) => _source.search(query.trim());
 
-  /// Putar lagu. Melempar [SourceException] kalau gagal.
+  /// Putar satu lagu saja (mis. dari hasil pencarian). Antrean konteks
+  /// diganti dengan lagu ini. Melempar [SourceException] kalau gagal.
   Future<void> playSong(Song song) async {
+    if (isLoading) return;
+    _context = [song];
+    _contextIndex = 0;
+    await _load(song);
+  }
+
+  /// Putar daftar lagu berurutan (playlist, favorit, mood).
+  Future<void> playList(List<Song> songs, {int start = 0, bool shuffle = false}) async {
+    if (songs.isEmpty || isLoading) return;
+    final list = List<Song>.from(songs);
+    var startIndex = start.clamp(0, list.length - 1);
+    if (shuffle) {
+      final first = list.removeAt(shuffle && start == 0 ? _random.nextInt(list.length) : startIndex);
+      list.shuffle(_random);
+      list.insert(0, first);
+      startIndex = 0;
+    }
+    _shuffle = shuffle;
+    _context = list;
+    await _playContextAt(startIndex);
+  }
+
+  Future<void> _playContextAt(int index) async {
+    if (index < 0 || index >= _context.length) return;
+    _contextIndex = index;
+    _notify();
+    await _load(_context[index]);
+  }
+
+  /// Sisipkan lagu tepat setelah lagu yang sedang diputar.
+  void playNext(Song song) {
+    _ensureContext();
+    final existing = _context.indexOf(song);
+    if (existing > _contextIndex) _context.removeAt(existing);
+    _context.insert(_contextIndex + 1, song);
+    _notify();
+  }
+
+  /// Tambahkan ke akhir antrean.
+  void addToQueue(Song song) {
+    _ensureContext();
+    _context.add(song);
+    _notify();
+  }
+
+  void removeFromQueue(Song song) {
+    final i = _context.lastIndexOf(song);
+    if (i > _contextIndex) {
+      _context.removeAt(i);
+      _notify();
+    }
+  }
+
+  void _ensureContext() {
+    if (_contextIndex >= 0) return;
+    _context = [if (_currentSong != null) _currentSong!];
+    _contextIndex = _context.isEmpty ? -1 : 0;
+  }
+
+  Future<void> skipNext() async {
+    if (player.hasNext) {
+      await player.seekToNext();
+    } else if (upNext.isNotEmpty) {
+      await _playContextAt(_contextIndex + 1);
+    }
+  }
+
+  Future<void> skipPrevious() async {
+    if (player.position > const Duration(seconds: 3) || !player.hasPrevious) {
+      await player.seek(Duration.zero);
+    } else {
+      await player.seekToPrevious();
+    }
+  }
+
+  Future<void> _load(Song song) async {
     if (isLoading) return;
     _loadingKey = song.key;
     _notify();
     try {
       var target = song;
-      // Favorit lama belum punya videoId: cari dulu.
+      // Lagu lama/impor tanpa videoId: cari dulu.
       if (target.videoId == null) {
         final results = await _source.search(target.query);
         if (results.isEmpty) {
@@ -205,29 +377,38 @@ class PlayerController extends ChangeNotifier {
       player.play();
       await _recordPlay(resolved);
 
-      // Lengkapi data favorit lama dengan videoId & cover.
-      final favIndex = _favorites.indexOf(song);
-      if (favIndex != -1 && song.videoId == null) {
-        _favorites[favIndex] = resolved;
-        await _storage.saveFavorites(_favorites);
-      }
+      // Lengkapi data lama (favorit/playlist) dengan videoId & cover.
+      if (song.videoId == null) await _upgradeSong(song, resolved);
     } finally {
       _loadingKey = null;
       _notify();
     }
   }
 
-  /// Cari lalu putar hasil teratas (dipakai di Beranda).
+  Future<void> _upgradeSong(Song old, Song resolved) async {
+    final fav = _favorites.indexOf(old);
+    if (fav != -1) {
+      _favorites[fav] = resolved;
+      await _storage.saveFavorites(_favorites);
+    }
+    var changed = false;
+    for (final list in _playlists.values) {
+      final i = list.indexOf(old);
+      if (i != -1) {
+        list[i] = resolved;
+        changed = true;
+      }
+    }
+    if (changed) await _storage.savePlaylists(_playlists);
+    final c = _context.indexOf(old);
+    if (c != -1) _context[c] = resolved;
+  }
+
+  /// Cari lalu putar hasil teratas.
   Future<void> playQuery(String query) async {
     final results = await _source.search(query);
     if (results.isEmpty) throw SourceException('"$query" tidak ditemukan');
     await playSong(results.first);
-  }
-
-  /// Putar satu lagu acak dari daftar.
-  Future<void> playRandom(List<Song> songs) async {
-    if (songs.isEmpty) return;
-    await playSong(songs[_random.nextInt(songs.length)]);
   }
 
   /// Kualitas yang benar-benar dipakai sekarang (mode Otomatis dicek
@@ -243,14 +424,20 @@ class PlayerController extends ChangeNotifier {
     await _storage.saveQuality(quality);
   }
 
-  Future<void> toggleShuffle() async {
-    final enable = !player.shuffleModeEnabled;
-    if (enable) await player.shuffle();
-    await player.setShuffleModeEnabled(enable);
+  /// Acak sisa antrean (lagu yang sedang diputar tetap).
+  void toggleShuffle() {
+    _shuffle = !_shuffle;
+    if (_shuffle && _contextIndex >= 0 && _contextIndex + 1 < _context.length) {
+      final rest = _context.sublist(_contextIndex + 1)..shuffle(_random);
+      _context = [..._context.sublist(0, _contextIndex + 1), ...rest];
+    }
+    _notify();
   }
 
   Future<void> toggleRepeatOne() => player
       .setLoopMode(player.loopMode == LoopMode.one ? LoopMode.off : LoopMode.one);
+
+  // --------------------------------------------------------------- favorit
 
   Future<void> toggleFavorite(Song song) async {
     if (_favorites.contains(song)) {
@@ -273,6 +460,61 @@ class PlayerController extends ChangeNotifier {
     await _storage.saveFavorites(_favorites);
   }
 
+  // -------------------------------------------------------------- playlist
+
+  /// Nama unik: "Nama", "Nama (2)", ...
+  String uniquePlaylistName(String name) {
+    name = name.trim().isEmpty ? 'Playlist baru' : name.trim();
+    if (!_playlists.containsKey(name)) return name;
+    var i = 2;
+    while (_playlists.containsKey('$name ($i)')) {
+      i++;
+    }
+    return '$name ($i)';
+  }
+
+  Future<String> createPlaylist(String name, {List<Song> songs = const []}) async {
+    final unique = uniquePlaylistName(name);
+    _playlists[unique] = List<Song>.from(songs);
+    _notify();
+    await _storage.savePlaylists(_playlists);
+    return unique;
+  }
+
+  Future<void> deletePlaylist(String name) async {
+    _playlists.remove(name);
+    _notify();
+    await _storage.savePlaylists(_playlists);
+  }
+
+  Future<String> renamePlaylist(String oldName, String newName) async {
+    if (oldName == newName.trim() || !_playlists.containsKey(oldName)) return oldName;
+    final unique = uniquePlaylistName(newName);
+    _playlists = {
+      for (final e in _playlists.entries)
+        if (e.key == oldName) unique: e.value else e.key: e.value,
+    };
+    _notify();
+    await _storage.savePlaylists(_playlists);
+    return unique;
+  }
+
+  /// True kalau ditambahkan, false kalau sudah ada.
+  Future<bool> addToPlaylist(String name, Song song) async {
+    final list = _playlists.putIfAbsent(name, () => []);
+    if (list.contains(song)) return false;
+    list.add(song);
+    _notify();
+    await _storage.savePlaylists(_playlists);
+    return true;
+  }
+
+  Future<void> removeFromPlaylist(String name, Song song) async {
+    _playlists[name]?.remove(song);
+    _notify();
+    await _storage.savePlaylists(_playlists);
+  }
+
   void _notify() {
     if (!_disposed) notifyListeners();
   }
@@ -280,6 +522,7 @@ class PlayerController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    sleepTimer.dispose();
     player.dispose();
     super.dispose();
   }
