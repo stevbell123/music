@@ -15,6 +15,7 @@ import '../services/metadata_service.dart';
 import '../services/mood.dart';
 import '../services/recommendation_service.dart';
 import '../services/youtube_source.dart';
+import 'chunked_audio_source.dart';
 import 'sleep_timer.dart';
 
 /// Satu sumber kebenaran untuk pemutar, antrean, koleksi (favorit &
@@ -39,8 +40,6 @@ class PlayerController extends ChangeNotifier {
 
   final AudioPlayer player = AudioPlayer();
   late final SleepTimer sleepTimer;
-  final ConcatenatingAudioSource _queue =
-      ConcatenatingAudioSource(children: []);
   final Random _random = Random();
 
   /// Warna tema yang mengikuti cover lagu (dipakai MaterialApp & latar).
@@ -49,7 +48,7 @@ class PlayerController extends ChangeNotifier {
   /// Setiap permintaan putar dapat nomor; yang terbaru yang menang.
   int _loadToken = 0;
 
-  /// Link audio yang sudah disiapkan untuk lagu berikutnya.
+  /// Link audio siap pakai: lagu berikutnya dan yang baru diputar.
   final Map<String, (ResolvedStream, DateTime, AudioQuality)> _prefetched = {};
 
   static const _resolveTimeout = Duration(seconds: 25);
@@ -138,7 +137,6 @@ class PlayerController extends ChangeNotifier {
   // ------------------------------------------------------------------ init
 
   Future<void> init() async {
-    await player.setAudioSource(_queue);
     player.sequenceStateStream.listen(_onSequenceState);
     player.processingStateStream.listen((state) {
       if (state == ProcessingState.completed) _onCompleted();
@@ -235,6 +233,8 @@ class PlayerController extends ChangeNotifier {
   void _onSequenceState(SequenceState? state) {
     final tag = state?.currentSource?.tag;
     if (tag is! MediaItem) return;
+    // Abaikan kabar dari lagu lama saat lagu baru sedang disiapkan.
+    if (!tag.id.endsWith('#$_loadToken')) return;
     final extras = tag.extras ?? const {};
     final song = Song(
       videoId: extras['videoId'] as String?,
@@ -243,11 +243,16 @@ class PlayerController extends ChangeNotifier {
       artUrl: tag.artUri?.toString(),
       durationSec: tag.duration?.inSeconds,
     );
-    if (song.key == _currentSong?.key) return;
+    _showSong(song, extras['streamInfo'] as String?);
+  }
+
+  void _showSong(Song song, String? streamInfo) {
+    final changed = song.key != _currentSong?.key;
+    if (!changed && streamInfo == _currentStreamInfo) return;
     _currentSong = song;
-    _currentStreamInfo = extras['streamInfo'] as String?;
+    _currentStreamInfo = streamInfo;
     _notify();
-    if (song.artUrl != null) _updatePalette(song);
+    if (changed && song.artUrl != null) _updatePalette(song);
   }
 
   Future<void> _updatePalette(Song song) async {
@@ -359,7 +364,17 @@ class PlayerController extends ChangeNotifier {
   /// otomatis dicoba ulang dengan stream M4A yang paling kompatibel.
   Future<void> _load(Song song) async {
     final token = ++_loadToken;
+    final previous = _currentSong;
+    final previousInfo = _currentStreamInfo;
+    var replaced = false;
     _loadingKey = song.key;
+    // Tanggapi ketukan seketika: lagu lama berhenti, lagu baru tampil.
+    // Saat auto-lanjut/pemulihan jangan dijeda: di latar belakang, Android
+    // bisa mencabut foreground service begitu pemutar berstatus jeda.
+    if (!_recovering && player.processingState != ProcessingState.completed) {
+      unawaited(player.pause());
+    }
+    _showSong(song, null);
     _notify();
     try {
       var target = song;
@@ -377,16 +392,21 @@ class PlayerController extends ChangeNotifier {
       var stream = await _resolve(target, quality);
       if (token != _loadToken) return;
 
-      var started = await _startStream(stream, token);
+      replaced = true;
+      var started = await _startStream(stream, quality, token);
       if (!started && token == _loadToken) {
         // Coba ulang dengan stream M4A (AAC) yang paling kompatibel.
         _prefetched.remove(target.key);
-        stream = await _source.resolve(target, AudioQuality.compat).timeout(_resolveTimeout);
+        stream = await _source
+            .resolve(target, AudioQuality.compat, urgent: true)
+            .timeout(_resolveTimeout);
         if (token != _loadToken) return;
-        started = await _startStream(stream, token);
+        started = await _startStream(stream, AudioQuality.compat, token);
       }
       if (token != _loadToken) return;
       if (!started) {
+        // Supaya tombolnya kembali ke "putar", bukan seolah sedang jalan.
+        await player.pause();
         throw SourceException('"${song.title}" gagal dimuat. Coba lagi atau pilih lagu lain.');
       }
 
@@ -394,6 +414,9 @@ class PlayerController extends ChangeNotifier {
       // Lengkapi data lama (favorit/playlist) dengan videoId & cover.
       if (song.videoId == null) await _upgradeSong(song, stream.song);
       _prefetchNext();
+    } on SourceException {
+      // Kegagalan lagu yang sudah ditinggalkan tidak perlu ditampilkan.
+      if (token == _loadToken) rethrow;
     } on TimeoutException {
       if (token == _loadToken) {
         throw SourceException('Koneksi lambat, "${song.title}" belum bisa dimuat. Coba lagi.');
@@ -401,31 +424,48 @@ class PlayerController extends ChangeNotifier {
     } finally {
       if (token == _loadToken) {
         _loadingKey = null;
+        // Gagal sebelum pemutar sempat diganti: tampilkan lagu lama lagi.
+        if (!replaced && previous != null) _showSong(previous, previousInfo);
         _notify();
       }
     }
   }
 
   Future<ResolvedStream> _resolve(Song song, AudioQuality quality) async {
-    final cached = _prefetched.remove(song.key);
+    final cached = _prefetched[song.key];
     if (cached != null &&
         cached.$3 == quality &&
         DateTime.now().difference(cached.$2) < const Duration(hours: 1)) {
       return cached.$1;
     }
-    return _source.resolve(song, quality).timeout(_resolveTimeout);
+    final stream =
+        await _source.resolve(song, quality, urgent: true).timeout(_resolveTimeout);
+    _remember(song, stream, quality);
+    return stream;
+  }
+
+  void _remember(Song song, ResolvedStream stream, AudioQuality quality) {
+    _prefetched.remove(song.key);
+    _prefetched[song.key] = (stream, DateTime.now(), quality);
+    if (_prefetched.length > 20) _prefetched.remove(_prefetched.keys.first);
   }
 
   /// Pasang stream ke pemutar lalu tunggu sampai benar-benar siap.
   /// False kalau macet/ditolak dalam [_startTimeout].
-  Future<bool> _startStream(ResolvedStream stream, int token) async {
+  Future<bool> _startStream(ResolvedStream stream, AudioQuality quality, int token) async {
     final resolved = stream.song;
     final info = stream.bitrateKbps > 0
         ? '${stream.format} · ${stream.bitrateKbps} kbps'
         : stream.format;
-    final source = AudioSource.uri(
+    final source = ChunkedAudioSource(
       Uri.parse(stream.url),
-      headers: stream.headers.isEmpty ? null : stream.headers,
+      length: stream.contentLength,
+      contentType: stream.mimeType,
+      headers: stream.headers,
+      refresh: () async {
+        final fresh = await _source.resolve(resolved, quality).timeout(_resolveTimeout);
+        return fresh.contentLength == stream.contentLength ? Uri.parse(fresh.url) : null;
+      },
       tag: MediaItem(
         id: '${resolved.videoId}#$token',
         album: 'ArchiveMusic',
@@ -439,17 +479,11 @@ class PlayerController extends ChangeNotifier {
       ),
     );
     try {
-      await _queue.add(source);
-      await player.seek(Duration.zero, index: _queue.length - 1).timeout(_startTimeout);
+      // Selalu muat ulang penuh: setelah error, ExoPlayer berhenti dan hanya
+      // hidup lagi lewat load (menambah antrean + seek tidak cukup).
+      await player.setAudioSource(source).timeout(_startTimeout);
       if (token != _loadToken) return true;
-      player.play();
-      await player.processingStateStream
-          .firstWhere((s) => s == ProcessingState.ready || s == ProcessingState.completed)
-          .timeout(_startTimeout);
-      // Antrean internal dibuat ramping: link lama cepat kedaluwarsa.
-      if (_queue.length > 4) {
-        await _queue.removeRange(0, _queue.length - 2);
-      }
+      unawaited(player.play());
       return true;
     } catch (_) {
       return false;
@@ -494,8 +528,7 @@ class PlayerController extends ChangeNotifier {
     try {
       final quality = await effectiveQuality();
       final stream = await _source.resolve(next, quality).timeout(_resolveTimeout);
-      _prefetched[next.key] = (stream, DateTime.now(), quality);
-      if (_prefetched.length > 5) _prefetched.remove(_prefetched.keys.first);
+      _remember(next, stream, quality);
     } catch (_) {}
   }
 

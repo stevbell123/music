@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../core/theme/app_theme.dart';
 import '../player/player_controller.dart';
 import 'cover_image.dart';
+import 'play_button_spinner.dart';
 
 /// Mini player ala Spotify: warna mengikuti cover, garis progres tipis.
 /// Tanpa bayangan blur supaya ringan di HP kelas bawah.
@@ -74,6 +75,9 @@ class MiniPlayer extends StatelessWidget {
                       StreamBuilder<bool>(
                         stream: controller.player.playingStream,
                         builder: (context, snapshot) {
+                          if (controller.isLoading) {
+                            return const PlayButtonSpinner(size: 48, color: Colors.white);
+                          }
                           final playing = snapshot.data ?? false;
                           return IconButton(
                             icon: Icon(
@@ -93,7 +97,7 @@ class MiniPlayer extends StatelessWidget {
                   builder: (context, snapshot) {
                     final pos = snapshot.data ?? Duration.zero;
                     final dur = controller.player.duration ?? Duration.zero;
-                    final value = dur.inMilliseconds > 0
+                    final value = dur.inMilliseconds > 0 && !controller.isLoading
                         ? (pos.inMilliseconds / dur.inMilliseconds).clamp(0.0, 1.0)
                         : 0.0;
                     return LinearProgressIndicator(

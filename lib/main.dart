@@ -13,7 +13,9 @@ Future<void> main() async {
   await JustAudioBackground.init(
     androidNotificationChannelId: 'com.archivemusic.channel.audio',
     androidNotificationChannelName: 'ArchiveMusic Playback',
-    androidNotificationOngoing: true,
+    // Tetap foreground di sela lagu. Kalau dilepas, Android 12+ melarang
+    // memulainya lagi saat layar mati dan musik bisa berhenti sendiri.
+    androidStopForegroundOnPause: false,
   );
 
   final controller = PlayerController(

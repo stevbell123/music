@@ -14,6 +14,7 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -28,9 +29,24 @@ final class SimpleDownloader extends Downloader {
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0";
     private static final int TIMEOUT_MS = 20_000;
 
+    /**
+     * Data "video terkait" (±350 KB) yang selalu diminta NewPipeExtractor
+     * padahal tidak dipakai aplikasi ini. Dijawab kosong supaya lagu mulai
+     * 3-4x lebih cepat dan hemat kuota.
+     */
+    private static final String RELATED_ENDPOINT = "/youtubei/v1/next";
+    private static final String RELATED_STUB =
+            "{\"contents\":{},\"note\":\"dilewati, data video terkait tidak dipakai\"}";
+
     @Override
     public Response execute(@NonNull Request request) throws IOException, ReCaptchaException {
         final String url = request.url();
+        if (url.contains(RELATED_ENDPOINT)) {
+            return new Response(200, "OK",
+                    Collections.singletonMap("Content-Type",
+                            Collections.singletonList("application/json; charset=UTF-8")),
+                    RELATED_STUB, url);
+        }
         final HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
         try {
             conn.setRequestMethod(request.httpMethod());
