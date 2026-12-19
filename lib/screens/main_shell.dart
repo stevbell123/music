@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../core/theme/app_theme.dart';
 import '../models/song.dart';
 import '../player/player_controller.dart';
+import '../services/desktop_window.dart';
 import '../services/update_service.dart';
 import '../services/youtube_source.dart';
 import '../widgets/ambient_background.dart';
@@ -34,10 +37,26 @@ class _MainShellState extends State<MainShell> {
 
   PlayerController get _c => widget.controller;
 
+  StreamSubscription<String>? _desktopMessages;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _checkUpdate());
+    if (YoutubeSource.isWindows) {
+      _desktopMessages = DesktopWindow.instance.messages.stream.listen((text) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text(text), duration: const Duration(seconds: 3)));
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _desktopMessages?.cancel();
+    super.dispose();
   }
 
   Future<void> _checkUpdate() async {

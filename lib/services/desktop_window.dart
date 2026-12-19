@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/painting.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tray_manager/tray_manager.dart';
 import 'package:window_manager/window_manager.dart';
@@ -27,6 +27,11 @@ class DesktopWindow with WindowListener, TrayListener {
   /// Setelan: tombol tutup = sembunyikan ke tray.
   final ValueNotifier<bool> closeToTray = ValueNotifier(true);
 
+  /// Pesan singkat untuk ditampilkan MainShell (misalnya hasil seret file).
+  final StreamController<String> messages = StreamController.broadcast();
+
+  static const _native = MethodChannel('archivemusic/desktop');
+
   PlayerController? _c;
   bool _trayReady = false;
   bool _busy = false;
@@ -46,6 +51,7 @@ class DesktopWindow with WindowListener, TrayListener {
         (await SharedPreferences.getInstance()).getBool(_closeToTrayKey) ?? true;
     c.addListener(_onPlayer);
     _onPlayer();
+    _native.setMethodCallHandler(_onNative);
     try {
       trayManager.addListener(this);
       await trayManager.setIcon('assets/tray.ico');
@@ -59,6 +65,22 @@ class DesktopWindow with WindowListener, TrayListener {
   Future<void> setCloseToTray(bool value) async {
     closeToTray.value = value;
     await (await SharedPreferences.getInstance()).setBool(_closeToTrayKey, value);
+  }
+
+  /// Dari runner Windows (windows/runner/flutter_window.cpp).
+  Future<void> _onNative(MethodCall call) async {
+    if (call.method != 'drop') return;
+    final paths = (call.arguments as List).cast<String>();
+    final c = _c;
+    if (c == null) return;
+    try {
+      final count = await c.playFiles(paths);
+      messages.add(count == 0
+          ? 'Tidak ada file lagu di sini (mp3, m4a, flac, wav, ogg, opus)'
+          : 'Memutar $count lagu dari PC');
+    } catch (e) {
+      messages.add('$e');
+    }
   }
 
   // ---- Judul jendela & tooltip tray ikut lagu ----

@@ -329,6 +329,7 @@ class OfflineStore extends ChangeNotifier {
     var added = 0;
     var changed = false;
     for (final song in songs) {
+      if (song.isLocal) continue; // sudah ada di PC
       if (!smart) {
         changed |= _smart.remove(song.key) | _smartSkip.remove(song.key);
       }

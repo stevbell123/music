@@ -17,6 +17,14 @@ class Song {
     this.durationSec,
   });
 
+  /// Lagu dari file di PC (diseret ke jendela): [videoId] = `file:<path>`.
+  /// Tidak lewat YouTube, tidak masuk riwayat, dan tidak ikut sinkron.
+  static const localPrefix = 'file:';
+  static const localArtist = 'File lokal';
+
+  bool get isLocal => videoId?.startsWith(localPrefix) ?? false;
+  String? get localPath => isLocal ? videoId!.substring(localPrefix.length) : null;
+
   /// Kata kunci untuk mencari ulang lagu kalau [videoId] tidak ada.
   String get query => artist == 'Unknown' ? title : '$title $artist';
 

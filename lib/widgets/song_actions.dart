@@ -83,7 +83,7 @@ Future<void> showSongActions(
             item(fav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
                 fav ? 'Hapus dari Disukai' : 'Tambah ke Disukai',
                 () => controller.toggleFavorite(song)),
-            if (offline.available)
+            if (offline.available && !song.isLocal)
               if (saved || pending)
                 item(Icons.file_download_off_rounded,
                     saved ? 'Hapus unduhan' : 'Batalkan unduhan', () => offline.remove(song))
@@ -92,10 +92,10 @@ Future<void> showSongActions(
                   offline.download([song]);
                   _toast(context, 'Mengunduh "${song.title}"');
                 }),
-            if (song.artist != 'Unknown')
+            if (song.artist != 'Unknown' && song.artist != Song.localArtist)
               item(Icons.person_rounded, 'Buka artis',
                   () => openArtist(context, controller, song.artist)),
-            if (song.videoId != null)
+            if (song.videoId != null && !song.isLocal)
               item(
                   Icons.share_rounded,
                   'Bagikan lagu',

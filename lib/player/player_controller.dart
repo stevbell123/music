@@ -18,6 +18,7 @@ import '../services/backup.dart';
 import '../services/json_file.dart';
 import '../services/library_storage.dart';
 import '../services/listening_stats.dart';
+import '../services/local_files.dart';
 import '../services/metadata_service.dart';
 import '../services/mood.dart';
 import '../services/offline_store.dart';
@@ -669,7 +670,14 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> _loadRadio() async {
     final id = _contextId;
-    final seed = _context.last.videoId ?? _currentSong?.videoId;
+    // Benih radio = lagu YouTube terakhir (file lokal tidak punya mix).
+    String? seed;
+    for (final s in [..._context.reversed, if (_currentSong != null) _currentSong!]) {
+      if (s.videoId != null && !s.isLocal) {
+        seed = s.videoId;
+        break;
+      }
+    }
     if (seed == null) return;
     try {
       final songs = await _source.mix(seed).timeout(_resolveTimeout);
@@ -727,6 +735,14 @@ class PlayerController extends ChangeNotifier {
   }
 
   /// Putar daftar lagu berurutan (playlist, favorit, mood).
+  /// File/folder yang diseret ke jendela PC: diputar sebagai antrean baru.
+  /// Jumlah lagu yang ditemukan (0 = tidak ada file audio).
+  Future<int> playFiles(List<String> paths) async {
+    final songs = await collectLocalSongs(paths);
+    if (songs.isNotEmpty) await playList(songs);
+    return songs.length;
+  }
+
   Future<void> playList(List<Song> songs, {int start = 0, bool shuffle = false}) async {
     if (songs.isEmpty) return;
     final list = List<Song>.from(songs);
@@ -870,7 +886,8 @@ class PlayerController extends ChangeNotifier {
         await player.pause();
         throw SourceException('"${song.title}" gagal dimuat. Coba lagi atau pilih lagu lain.');
       }
-      if (startAt == Duration.zero) await _recordPlay(played);
+      // File lokal tidak dicatat: riwayat dipakai rekomendasi & sinkron ke HP.
+      if (startAt == Duration.zero && !played.isLocal) await _recordPlay(played);
       _saveSession();
       _fillQueue();
     } on SourceException {
@@ -898,6 +915,16 @@ class PlayerController extends ChangeNotifier {
 
   /// Mulai lagu dari file di HP atau streaming. Null kalau semua gagal.
   Future<Song?> _start(Song target, int token, Duration startAt) async {
+    if (target.isLocal) {
+      final path = target.localPath!;
+      if (!await File(path).exists()) {
+        throw SourceException('File "${target.title}" tidak ditemukan (dipindah atau dihapus?)');
+      }
+      final ext = path.contains('.') ? path.split('.').last.toUpperCase() : 'audio';
+      return await _startSource(AudioSource.file(path), target, '$ext · file lokal', token, startAt)
+          ? target
+          : null;
+    }
     final quality = await effectiveQuality();
     final saved = offline.entryFor(target);
     // Cache kualitas rendah tidak dipakai kalau sekarang bisa Tinggi.
@@ -1046,7 +1073,7 @@ class PlayerController extends ChangeNotifier {
   Future<void> _prefetchNext() async {
     if (upNext.isEmpty) return;
     final next = upNext.first;
-    if (next.videoId == null || _prefetched.containsKey(next.key)) return;
+    if (next.videoId == null || next.isLocal || _prefetched.containsKey(next.key)) return;
     if (offline.entryFor(next) != null) return;
     try {
       final quality = await effectiveQuality();
