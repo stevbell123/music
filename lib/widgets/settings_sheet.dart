@@ -151,15 +151,14 @@ class _SettingsSheetState extends State<SettingsSheet> {
                     DesktopWindow.instance.setCloseToTray,
                   ),
                 ),
-              if (!_pc)
-                _tile(
-                  Icons.equalizer_rounded,
-                  'Equalizer',
-                  _c.equalizer.enabled
-                      ? 'Nyala · ${_c.equalizer.presetName ?? 'Atur sendiri'}'
-                      : 'Mati',
-                  () => showEqualizerSheet(context, _c),
-                ),
+              _tile(
+                Icons.equalizer_rounded,
+                'Equalizer',
+                _c.equalizer.enabled
+                    ? 'Nyala · ${_c.equalizer.presetName ?? 'Atur sendiri'}'
+                    : 'Mati',
+                () => showEqualizerSheet(context, _c),
+              ),
               _switch(
                 Icons.volume_down_alt,
                 'Ratakan volume',

@@ -5,7 +5,6 @@ import '../core/theme/app_theme.dart';
 import '../models/song.dart';
 import '../player/player_controller.dart';
 import '../services/metadata_service.dart';
-import '../services/youtube_source.dart';
 import '../widgets/cover_image.dart';
 import '../widgets/equalizer_sheet.dart';
 import '../widgets/lyrics_view.dart';
@@ -167,13 +166,12 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                     const Spacer(),
                     _abButton(),
                     // Equalizer memakai efek audio Android (belum ada di PC).
-                    if (!YoutubeSource.isWindows)
-                      IconButton(
-                        tooltip: 'Equalizer',
-                        icon: Icon(Icons.equalizer_rounded,
-                            color: _c.equalizer.enabled ? context.accent : Colors.white70),
-                        onPressed: () => showEqualizerSheet(context, _c),
-                      ),
+                    IconButton(
+                      tooltip: 'Equalizer',
+                      icon: Icon(Icons.equalizer_rounded,
+                          color: _c.equalizer.enabled ? context.accent : Colors.white70),
+                      onPressed: () => showEqualizerSheet(context, _c),
+                    ),
                     IconButton(
                       tooltip: 'Menu lagu',
                       icon: const Icon(Icons.more_vert_rounded, color: Colors.white70),

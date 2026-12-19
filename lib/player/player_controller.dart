@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:just_audio_media_kit/just_audio_media_kit.dart';
 import 'package:palette_generator/palette_generator.dart';
 
 import '../core/theme/app_theme.dart';
@@ -27,6 +28,7 @@ import '../services/youtube_source.dart';
 import '../widgets/cover_image.dart';
 import 'cache_writer.dart';
 import 'chunked_audio_source.dart';
+import 'desktop_audio_filter.dart';
 import 'sleep_timer.dart';
 
 /// Satu sumber kebenaran untuk pemutar, antrean, koleksi (favorit &
@@ -294,6 +296,7 @@ class PlayerController extends ChangeNotifier {
     player.androidAudioSessionIdStream.listen((_) {
       if (_equalizer.enabled) _applyEqualizer();
     });
+    if (YoutubeSource.isWindows && _equalizer.enabled) unawaited(_applyEqualizer());
     player.playingStream.listen((playing) {
       _syncWidget();
       if (!playing) _saveSession();
@@ -452,12 +455,23 @@ class PlayerController extends ChangeNotifier {
         playing: playing, art: song == null ? null : artUriFor(song)?.toString());
   }
 
-  Future<bool> _applyEqualizer() => _source.applyEqualizer(
-        session: player.androidAudioSessionId,
-        enabled: _equalizer.enabled,
-        gains: _equalizer.gains.map((db) => (db * 100).round()).toList(),
-        bass: (_equalizer.bass * 1000).round(),
-      );
+  Future<bool> _applyEqualizer() async {
+    // PC: filter `equalizer` libmpv (lihat desktop_audio_filter.dart).
+    if (YoutubeSource.isWindows) {
+      try {
+        await JustAudioMediaKit.setAudioFilter(buildDesktopAudioFilter(_equalizer));
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+    return _source.applyEqualizer(
+      session: player.androidAudioSessionId,
+      enabled: _equalizer.enabled,
+      gains: _equalizer.gains.map((db) => (db * 100).round()).toList(),
+      bass: (_equalizer.bass * 1000).round(),
+    );
+  }
 
   /// False kalau HP tidak mendukung equalizer.
   Future<bool> setEqualizer(EqualizerSettings settings) async {
