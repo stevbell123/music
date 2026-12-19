@@ -80,6 +80,20 @@ class LibraryData {
     }
   }
 
+  /// Tanpa lagu dari file di PC (tidak bisa diputar di perangkat lain).
+  /// Dipakai saat sinkron HP <-> PC.
+  LibraryData withoutLocalSongs() {
+    List<Song> keep(List<Song> songs) => songs.where((s) => !s.isLocal).toList();
+    return LibraryData(
+      favorites: keep(favorites),
+      playlists: playlists.map((name, songs) => MapEntry(name, keep(songs))),
+      history: history.where((e) => !e.song.isLocal).toList(),
+      playLog: playLog,
+      years: years,
+      followed: followed,
+    );
+  }
+
   /// Gabungkan cadangan ke koleksi sekarang. Tidak ada yang dihapus, dan
   /// memulihkan file yang sama dua kali tidak menggandakan apa pun.
   LibraryData merge(LibraryData other) {

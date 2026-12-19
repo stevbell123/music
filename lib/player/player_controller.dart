@@ -22,6 +22,7 @@ import '../services/local_files.dart';
 import '../services/metadata_service.dart';
 import '../services/mood.dart';
 import '../services/offline_store.dart';
+import '../services/pc_link_manager.dart';
 import '../services/recommendation_service.dart';
 import '../services/song_text.dart';
 import '../services/year_stats.dart';
@@ -67,6 +68,9 @@ class PlayerController extends ChangeNotifier {
 
   /// Selesai saat init (dipakai pintasan ikon yang datang lebih awal).
   final Completer<void> _ready = Completer();
+
+  /// Selesai saat koleksi (favorit, playlist, riwayat) sudah dimuat.
+  Future<void> get ready => _ready.future;
 
   /// Ratakan volume: lagu yang lebih keras dari patokan YouTube dikecilkan.
   bool _normalize = true;
@@ -344,7 +348,11 @@ class PlayerController extends ChangeNotifier {
     }
     await _loadYears(JsonFile('${dirs.files}/tahunan.json'));
     await _restoreSession(JsonFile('${dirs.noBackup}/sesi.json'));
-    _lifecycle = AppLifecycleListener(onPause: _saveSession);
+    _lifecycle = AppLifecycleListener(
+      onPause: _saveSession,
+      // HP yang dipasangkan ke PC: sinkron diam-diam saat aplikasi dibuka lagi.
+      onResume: () => unawaited(PcLinkManager.instance.autoSync()),
+    );
     // Pekerjaan latar ditunda supaya aplikasi terasa cepat saat dibuka.
     _scheduleSmartSync(const Duration(seconds: 8));
     Timer(const Duration(seconds: 15), () => runAutoBackup().catchError((_) => null));
@@ -408,6 +416,10 @@ class PlayerController extends ChangeNotifier {
   /// Pintasan saat ikon aplikasi ditahan: resume, favorites, offline.
   Future<void> runShortcut(String action) async {
     await _ready.future;
+    // Tautan "Hubungkan ke PC" dari halaman QR.
+    if (action.startsWith('pair:')) {
+      return PcLinkManager.instance.pairFromLink(action.substring('pair:'.length));
+    }
     try {
       switch (action) {
         case 'resume':
@@ -1235,6 +1247,9 @@ class PlayerController extends ChangeNotifier {
       );
 
   String exportBackup() => _library.encode();
+
+  /// Untuk sinkron HP <-> PC: tanpa lagu dari file lokal PC.
+  String exportForSync() => _library.withoutLocalSongs().encode();
 
   /// Gabungkan isi file cadangan. Melempar [FormatException] kalau filenya
   /// tidak valid.

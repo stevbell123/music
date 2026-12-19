@@ -5,6 +5,7 @@ import '../core/theme/app_theme.dart';
 import '../models/song.dart';
 import '../player/player_controller.dart';
 import '../screens/artist_screen.dart';
+import '../services/pc_link_manager.dart';
 import 'cover_image.dart';
 import 'playlist_cover.dart';
 
@@ -92,6 +93,15 @@ Future<void> showSongActions(
                   offline.download([song]);
                   _toast(context, 'Mengunduh "${song.title}"');
                 }),
+            if (!song.isLocal && PcLinkManager.instance.pairing.value != null)
+              item(Icons.cast_rounded, 'Putar di PC', () async {
+                try {
+                  await PcLinkManager.instance.playOnPc(song);
+                  if (context.mounted) _toast(context, 'Diputar di PC');
+                } catch (e) {
+                  if (context.mounted) _toast(context, '$e');
+                }
+              }),
             if (song.artist != 'Unknown' && song.artist != Song.localArtist)
               item(Icons.person_rounded, 'Buka artis',
                   () => openArtist(context, controller, song.artist)),

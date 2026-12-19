@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
 import 'package:just_audio_media_kit/just_audio_media_kit.dart';
@@ -8,6 +10,7 @@ import 'player/player_controller.dart';
 import 'screens/splash_screen.dart';
 import 'services/library_storage.dart';
 import 'services/metadata_service.dart';
+import 'services/pc_link_manager.dart';
 import 'services/desktop_keys.dart';
 import 'services/desktop_window.dart';
 import 'services/youtube_source.dart';
@@ -48,6 +51,8 @@ Future<void> main() async {
   } else {
     await _initAudioService(controller);
   }
+  // HP <-> PC lewat Wi-Fi (menunggu koleksi selesai dimuat).
+  unawaited(PcLinkManager.instance.init(controller));
   // controller.init() dijalankan di AppBootstrap sambil intro tampil.
   runApp(ArchiveMusicApp(controller: controller));
 }

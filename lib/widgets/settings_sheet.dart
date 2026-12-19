@@ -4,10 +4,13 @@ import '../core/theme/app_theme.dart';
 import '../player/player_controller.dart';
 import '../services/desktop_window.dart';
 import '../services/offline_store.dart';
+import '../services/pc_link.dart';
+import '../services/pc_link_manager.dart';
 import '../services/update_service.dart';
 import '../services/youtube_source.dart';
 import 'backup_actions.dart';
 import 'equalizer_sheet.dart';
+import 'pc_link_sheet.dart';
 import 'update_dialog.dart';
 
 /// Pengaturan: kualitas audio, tes sumber, info versi, cek update.
@@ -180,6 +183,19 @@ class _SettingsSheetState extends State<SettingsSheet> {
                 _cacheSection(),
               ],
               const Divider(color: Colors.white12),
+              ValueListenableBuilder<PcPairing?>(
+                valueListenable: PcLinkManager.instance.pairing,
+                builder: (context, pairing, _) => _tile(
+                  _pc ? Icons.phone_android_rounded : Icons.computer_rounded,
+                  _pc ? 'Hubungkan HP' : 'Sambungkan ke PC',
+                  _pc
+                      ? 'Sinkron koleksi dengan HP dan jadikan HP remote, lewat Wi-Fi'
+                      : pairing == null
+                          ? 'Koleksi sama di HP & PC, dan atur lagu di PC dari HP'
+                          : 'Tersambung ke ${pairing.name} · sinkron & remote',
+                  () => showPcLinkSheet(context, _c),
+                ),
+              ),
               _tile(Icons.save_alt_rounded, 'Cadangkan data',
                   'Simpan favorit, playlist, dan riwayat ke satu file',
                   () => backupLibrary(context, _c)),
