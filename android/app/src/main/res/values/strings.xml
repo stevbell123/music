@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="widget_description">Kontrol lagu dari layar utama</string>
+    <string name="shortcut_resume">Lanjutkan</string>
+    <string name="shortcut_resume_long">Lanjutkan lagu terakhir</string>
+    <string name="shortcut_favorites">Disukai</string>
+    <string name="shortcut_favorites_long">Acak Lagu yang Disukai</string>
+    <string name="shortcut_offline">Acak offline</string>
+    <string name="shortcut_offline_long">Acak lagu yang ada di HP</string>
 </resources>

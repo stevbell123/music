@@ -3,20 +3,25 @@ import 'package:flutter/material.dart';
 import '../core/theme/app_theme.dart';
 import '../models/song.dart';
 import '../player/player_controller.dart';
+import '../services/auto_playlists.dart';
 import '../services/offline_store.dart';
 import '../services/youtube_source.dart';
 import '../widgets/ambient_background.dart';
-import '../widgets/cover_image.dart';
+import '../widgets/playlist_cover.dart';
 import '../widgets/song_actions.dart';
 import '../widgets/song_tile.dart';
 
-/// Layar daftar lagu untuk "Lagu yang Disukai", unduhan, dan playlist buatan.
+/// Layar daftar lagu untuk "Lagu yang Disukai", unduhan, playlist buatan,
+/// dan playlist otomatis.
 class SongListScreen extends StatefulWidget {
   final PlayerController controller;
 
   /// Null = Lagu yang Disukai (atau unduhan kalau [isDownloads]).
   final String? playlistName;
   final bool isDownloads;
+
+  /// Playlist otomatis (hanya dibaca, bisa disimpan jadi playlist).
+  final AutoPlaylist? auto;
   final ValueChanged<Object> onError;
 
   const SongListScreen({
@@ -24,11 +29,18 @@ class SongListScreen extends StatefulWidget {
     required this.controller,
     required this.onError,
     this.playlistName,
-  }) : isDownloads = false;
+  })  : isDownloads = false,
+        auto = null;
 
   const SongListScreen.downloads({super.key, required this.controller, required this.onError})
       : playlistName = null,
-        isDownloads = true;
+        isDownloads = true,
+        auto = null;
+
+  const SongListScreen.auto(
+      {super.key, required this.controller, required this.onError, required AutoPlaylist this.auto})
+      : playlistName = null,
+        isDownloads = false;
 
   @override
   State<SongListScreen> createState() => _SongListScreenState();
@@ -39,14 +51,26 @@ class _SongListScreenState extends State<SongListScreen> {
 
   PlayerController get _c => widget.controller;
   bool get _isDownloads => widget.isDownloads;
-  bool get _isFavorites => _name == null && !_isDownloads;
-  String get _title => _isDownloads ? 'Unduhan' : _name ?? 'Lagu yang Disukai';
+  AutoPlaylist? get _auto => widget.auto;
+  bool get _isFavorites => _name == null && !_isDownloads && _auto == null;
+  String get _title =>
+      _auto?.title ?? (_isDownloads ? 'Unduhan' : _name ?? 'Lagu yang Disukai');
 
-  List<Song> _songs() => _isDownloads
-      ? _c.offline.downloads
-      : _isFavorites
-          ? _c.favorites
-          : _c.playlist(_name!);
+  List<Song> _songs() => _auto != null
+      ? _auto!.songs
+      : _isDownloads
+          ? _c.offline.downloads
+          : _isFavorites
+              ? _c.favorites
+              : _c.playlist(_name!);
+
+  Future<void> _saveAuto(List<Song> songs) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final name = await _c.createPlaylist(_auto!.title, songs: songs);
+    messenger.showSnackBar(SnackBar(
+        content: Text('Disimpan sebagai playlist "$name"'),
+        duration: const Duration(seconds: 2)));
+  }
 
   /// Unduh semua lagu. Perkiraan ukuran ditampilkan kalau pakai data seluler.
   Future<void> _downloadAll(List<Song> songs) async {
@@ -183,6 +207,37 @@ class _SongListScreenState extends State<SongListScreen> {
         listenable: Listenable.merge([_c, _c.offline]),
         builder: (context, _) {
           final songs = _songs();
+          if (_name != null && songs.length > 1) {
+            // Playlist buatan: urutan bisa diubah dengan menyeret ≡.
+            return ReorderableListView.builder(
+              padding: const EdgeInsets.only(bottom: 32),
+              header: _header(songs),
+              buildDefaultDragHandles: false,
+              itemCount: songs.length,
+              onReorder: (from, to) =>
+                  _c.movePlaylistSong(_name!, from, to > from ? to - 1 : to),
+              itemBuilder: (context, i) => SongTile(
+                // Indeks ikut jadi kunci: playlist impor bisa berisi lagu kembar.
+                key: ValueKey('${songs[i].key}#$i'),
+                song: songs[i],
+                controller: _c,
+                playlistName: _name,
+                // Seret langsung, atau tahan dulu lalu seret (tanpa membuka
+                // menu lagu yang muncul saat baris ditekan lama).
+                dragHandle: ReorderableDelayedDragStartListener(
+                  index: i,
+                  child: ReorderableDragStartListener(
+                    index: i,
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+                      child: Icon(Icons.drag_handle_rounded, color: Colors.white38),
+                    ),
+                  ),
+                ),
+                onTap: () => _play(songs, start: i),
+              ),
+            );
+          }
           return ListView.builder(
             padding: const EdgeInsets.only(bottom: 32),
             itemCount: songs.length + 1,
@@ -204,9 +259,13 @@ class _SongListScreenState extends State<SongListScreen> {
   }
 
   Widget _header(List<Song> songs) {
-    final covers = songs.where((s) => s.artUrl != null).take(4).toList();
     Widget art;
-    if (_name == null || covers.length < 4) {
+    if (_auto != null) {
+      final (icon, colors) = autoPlaylistStyle(_auto!.id);
+      art = GradientArt(icon: icon, colors: colors, size: 150, radius: 8);
+    } else if (_name != null) {
+      art = PlaylistCover(songs: songs, size: 150, title: _name!, radius: 8);
+    } else {
       art = Container(
         width: 150,
         height: 150,
@@ -230,22 +289,6 @@ class _SongListScreenState extends State<SongListScreen> {
                     : Icons.queue_music_rounded,
             color: Colors.white, size: 56),
       );
-    } else {
-      // Kolase 4 cover pertama.
-      art = ClipRRect(
-        borderRadius: BorderRadius.circular(8),
-        child: SizedBox(
-          width: 150,
-          height: 150,
-          child: GridView.count(
-            crossAxisCount: 2,
-            physics: const NeverScrollableScrollPhysics(),
-            children: covers
-                .map((s) => CoverImage(url: s.artUrl, fallbackTitle: s.title, size: 75, radius: 0))
-                .toList(),
-          ),
-        ),
-      );
     }
 
     return Padding(
@@ -255,9 +298,25 @@ class _SongListScreenState extends State<SongListScreen> {
         children: [
           Center(child: art),
           const SizedBox(height: 16),
-          Text(_title,
-              style: const TextStyle(
-                  fontSize: 26, fontWeight: FontWeight.bold, color: Colors.white)),
+          GestureDetector(
+            onTap: _name == null ? null : _rename,
+            child: Row(
+              children: [
+                Flexible(
+                  child: Text(_title,
+                      style: const TextStyle(
+                          fontSize: 26, fontWeight: FontWeight.bold, color: Colors.white)),
+                ),
+                if (_name != null)
+                  const Padding(
+                    padding: EdgeInsets.only(left: 8),
+                    child: Icon(Icons.edit_rounded, color: Colors.white38, size: 20),
+                  ),
+              ],
+            ),
+          ),
+          if (_auto != null)
+            Text(_auto!.subtitle, style: const TextStyle(color: Colors.white70, fontSize: 13)),
           const SizedBox(height: 4),
           Row(
             children: [
@@ -265,9 +324,18 @@ class _SongListScreenState extends State<SongListScreen> {
                 child: Text(
                     _isDownloads
                         ? '${songs.length} lagu · ${formatBytes(_c.offline.downloadBytes)}'
-                        : '${songs.length} lagu',
+                            '${_c.offline.smartCount > 0 ? '\n${_c.offline.smartCount} dari Unduh pintar' : ''}'
+                        : _name != null && songs.length > 1
+                            ? '${songs.length} lagu · seret ≡ untuk mengatur urutan'
+                            : '${songs.length} lagu',
                     style: const TextStyle(color: Colors.white54, fontSize: 14)),
               ),
+              if (_auto != null)
+                IconButton(
+                  tooltip: 'Simpan sebagai playlist',
+                  icon: const Icon(Icons.playlist_add_rounded, color: Colors.white70, size: 28),
+                  onPressed: songs.isEmpty ? null : () => _saveAuto(songs),
+                ),
               if (_c.offline.available && !_isDownloads)
                 IconButton(
                   tooltip: 'Unduh semua',

@@ -199,6 +199,19 @@ class LibraryStorage {
   Future<void> saveQuizBest(int score) async =>
       (await SharedPreferences.getInstance()).setInt('quiz_best', score);
 
+  /// Pengaturan sakelar sederhana (lewati hening, ratakan volume, dll).
+  Future<bool> loadFlag(String key, {required bool fallback}) async =>
+      (await SharedPreferences.getInstance()).getBool(key) ?? fallback;
+
+  Future<void> saveFlag(String key, bool value) async =>
+      (await SharedPreferences.getInstance()).setBool(key, value);
+
+  Future<String?> loadText(String key) async =>
+      (await SharedPreferences.getInstance()).getString(key);
+
+  Future<void> saveText(String key, String value) async =>
+      (await SharedPreferences.getInstance()).setString(key, value);
+
   Future<EqualizerSettings> loadEqualizer() async {
     final raw = (await SharedPreferences.getInstance()).getString('equalizer_v1');
     if (raw == null) return const EqualizerSettings();

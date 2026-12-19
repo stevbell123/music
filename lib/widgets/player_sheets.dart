@@ -122,26 +122,43 @@ Future<void> showQueueSheet(BuildContext context, PlayerController c) {
                             : 'Belum ada lagu berikutnya',
                     style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w600)),
               ),
+              if (next.length > 1)
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 0, 16, 4),
+                  child: Text('Seret ≡ untuk mengatur urutan, usap ke samping untuk menghapus',
+                      style: TextStyle(color: Colors.white38, fontSize: 12)),
+                ),
               Expanded(
-                child: ListView.builder(
+                child: ReorderableListView.builder(
+                  buildDefaultDragHandles: false,
                   itemCount: next.length,
+                  onReorder: (from, to) => c.moveInQueue(from, to > from ? to - 1 : to),
                   itemBuilder: (context, i) {
                     final s = next[i];
-                    return ListTile(
-                      leading: CoverImage(url: s.artUrl, fallbackTitle: s.title, size: 44),
-                      title: Text(s.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: Colors.white)),
-                      subtitle: Text(c.isFromRadio(s) ? '${s.artist} · radio' : s.artist,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: Colors.white54, fontSize: 12)),
-                      onTap: () => guarded(context, () => c.playFromQueue(i)),
-                      trailing: IconButton(
-                        tooltip: 'Hapus dari antrean',
-                        icon: const Icon(Icons.close_rounded, color: Colors.white38),
-                        onPressed: () => c.removeFromQueue(s),
+                    // Indeks ikut jadi kunci: lagu yang sama bisa masuk antrean dua kali.
+                    final key = ValueKey('${s.key}#$i');
+                    return Dismissible(
+                      key: key,
+                      background: Container(color: Colors.redAccent.withValues(alpha: 0.6)),
+                      onDismissed: (_) => c.removeFromQueueAt(i),
+                      child: ListTile(
+                        leading: CoverImage(url: s.artUrl, fallbackTitle: s.title, size: 44),
+                        title: Text(s.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Colors.white)),
+                        subtitle: Text(c.isFromRadio(s) ? '${s.artist} · radio' : s.artist,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Colors.white54, fontSize: 12)),
+                        onTap: () => guarded(context, () => c.playFromQueue(i)),
+                        trailing: ReorderableDragStartListener(
+                          index: i,
+                          child: const Padding(
+                            padding: EdgeInsets.all(8),
+                            child: Icon(Icons.drag_handle_rounded, color: Colors.white38),
+                          ),
+                        ),
                       ),
                     );
                   },

@@ -143,8 +143,23 @@ class _SettingsSheetState extends State<SettingsSheet> {
                     : 'Mati',
                 () => showEqualizerSheet(context, _c),
               ),
+              _switch(
+                Icons.volume_down_alt,
+                'Ratakan volume',
+                'Lagu yang terlalu keras dikecilkan, seperti di YouTube Music',
+                _c.normalizeVolume,
+                _c.setNormalizeVolume,
+              ),
+              _switch(
+                Icons.fast_forward_rounded,
+                'Lewati hening',
+                'Bagian sunyi di awal, akhir, atau tengah lagu dilompati',
+                _c.skipSilence,
+                _c.setSkipSilence,
+              ),
               if (_c.offline.available) ...[
                 const Divider(color: Colors.white12),
+                _smartSection(),
                 _cacheSection(),
               ],
               const Divider(color: Colors.white12),
@@ -154,6 +169,15 @@ class _SettingsSheetState extends State<SettingsSheet> {
               _tile(Icons.settings_backup_restore_rounded, 'Pulihkan data',
                   'Gabungkan dari file cadangan, tidak ada yang dihapus',
                   () => restoreLibrary(context, _c)),
+              _switch(
+                Icons.event_repeat_rounded,
+                'Cadangan otomatis',
+                _backupStatus(),
+                _c.autoBackup,
+                _c.setAutoBackup,
+              ),
+              _tile(Icons.download_for_offline_rounded, 'Cadangkan sekarang ke Download',
+                  'File tetap ada walau aplikasi di-uninstall', _backupNow),
               const Divider(color: Colors.white12),
               ListTile(
                 contentPadding: EdgeInsets.zero,
@@ -209,6 +233,88 @@ class _SettingsSheetState extends State<SettingsSheet> {
           ),
         ),
       ),
+    );
+  }
+
+  String _backupStatus() {
+    final at = _c.lastBackupAt;
+    final last = at == null
+        ? 'belum pernah'
+        : '${at.day}/${at.month}/${at.year}';
+    return 'Tiap minggu ke folder Download/ArchiveMusic · terakhir: $last';
+  }
+
+  Future<void> _backupNow() async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final path = await _c.runAutoBackup(force: true);
+      messenger.showSnackBar(SnackBar(
+          content: Text('Cadangan tersimpan di $path'), duration: const Duration(seconds: 4)));
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(
+          content: Text('$e'),
+          backgroundColor: Colors.redAccent,
+          duration: const Duration(seconds: 4)));
+    }
+  }
+
+  Widget _switch(IconData icon, String title, String subtitle, bool value,
+          ValueChanged<bool> onChanged) =>
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        secondary: Icon(icon, color: context.accent),
+        title: Text(title, style: const TextStyle(color: Colors.white)),
+        subtitle: Text(subtitle, style: const TextStyle(color: Colors.white54, fontSize: 12)),
+        value: value,
+        onChanged: onChanged,
+      );
+
+  static const _smartChoices = {
+    0: 'Mati',
+    512 * 1024 * 1024: '500 MB',
+    1024 * 1024 * 1024: '1 GB',
+    2048 * 1024 * 1024: '2 GB',
+    4096 * 1024 * 1024: '4 GB',
+  };
+
+  /// Unduh pintar: favorit & lagu tersering diunduh otomatis lewat Wi-Fi.
+  Widget _smartSection() {
+    final offline = _c.offline;
+    final on = offline.smartLimit > 0;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(Icons.auto_awesome_rounded, color: context.accent),
+          title: const Text('Unduh pintar', style: TextStyle(color: Colors.white)),
+          subtitle: Text(
+              on
+                  ? 'Favorit dan 50 lagu tersering diunduh otomatis lewat Wi-Fi. '
+                      'Sekarang ${offline.smartCount} lagu · ${formatBytes(offline.smartBytes)}.'
+                  : 'Favorit dan 50 lagu tersering diunduh otomatis lewat Wi-Fi, '
+                      'jadi tetap bisa diputar tanpa internet.',
+              style: const TextStyle(color: Colors.white54, fontSize: 12)),
+        ),
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final choice in _smartChoices.entries)
+              ChoiceChip(
+                label: Text(choice.value),
+                selected: offline.smartLimit == choice.key,
+                showCheckmark: false,
+                selectedColor: context.accent,
+                backgroundColor: Colors.white10,
+                side: BorderSide.none,
+                labelStyle: TextStyle(
+                    color: offline.smartLimit == choice.key ? Colors.black : Colors.white),
+                onSelected: (_) => _c.setSmartDownloadLimit(choice.key),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+      ],
     );
   }
 

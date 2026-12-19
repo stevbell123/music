@@ -19,6 +19,9 @@ class ResolvedStream {
   final int contentLength;
   final Song song;
 
+  /// Kenyaringan dari YouTube (dB di atas patokan). Null kalau tidak ada.
+  final double? loudnessDb;
+
   const ResolvedStream({
     required this.url,
     required this.headers,
@@ -27,6 +30,7 @@ class ResolvedStream {
     required this.mimeType,
     required this.contentLength,
     required this.song,
+    this.loudnessDb,
   });
 
   /// Contoh: "opus · 132 kbps".
@@ -36,7 +40,10 @@ class ResolvedStream {
 class Artist {
   final String name;
   final String? artUrl;
-  const Artist(this.name, this.artUrl);
+
+  /// Link channel YouTube artis (untuk rilisan terbaru).
+  final String? url;
+  const Artist(this.name, this.artUrl, {this.url});
 }
 
 class Album {
@@ -105,8 +112,74 @@ class YoutubeSource {
 
   Future<List<Artist>> searchArtists(String query) async =>
       (await _list('searchArtists', {'query': query}, 'Gagal mencari artis'))
-          .map((m) => Artist(m['name'] as String? ?? 'Unknown', m['thumbnail'] as String?))
+          .map((m) => Artist(m['name'] as String? ?? 'Unknown', m['thumbnail'] as String?,
+              url: m['url'] as String?))
           .toList();
+
+  /// Saran kata kunci saat mengetik, seperti di kolom cari YouTube.
+  Future<List<String>> suggest(String query) async {
+    try {
+      return await _channel.invokeListMethod<String>('suggest', {'query': query}) ?? const [];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Rilisan terbaru artis: [Album] atau [Song], terbaru dulu. [channelUrl]
+  /// adalah channel yang dipakai (simpan supaya tidak perlu mencari lagi).
+  Future<(String?, List<Object>)> releases(String name, {String? channelUrl}) async {
+    final Map<dynamic, dynamic> data;
+    try {
+      data = await _channel.invokeMapMethod<dynamic, dynamic>(
+              'releases', {'name': name, 'url': channelUrl}) ??
+          const {};
+    } on PlatformException catch (e) {
+      throw SourceException('Gagal memuat rilisan: ${e.message}');
+    } on MissingPluginException {
+      throw const SourceException('Sumber YouTube hanya tersedia di aplikasi Android.');
+    }
+    final items = (data['items'] as List? ?? const []).cast<Map<dynamic, dynamic>>();
+    return (data['url'] as String?, <Object>[
+      for (final m in items)
+        if (m['kind'] == 'album')
+          Album(
+            title: m['title'] as String? ?? 'Tanpa judul',
+            artist: m['artist'] as String? ?? 'Unknown',
+            url: m['url'] as String,
+            artUrl: m['thumbnail'] as String?,
+          )
+        else if (m['videoId'] != null)
+          Song(
+            videoId: m['videoId'] as String,
+            title: m['title'] as String? ?? 'Tanpa judul',
+            artist: m['artist'] as String? ?? 'Unknown',
+            artUrl: m['thumbnail'] as String?,
+            durationSec: (m['durationSec'] as num?)?.toInt(),
+          ),
+    ]);
+  }
+
+  /// Simpan file cadangan ke Download/ArchiveMusic. Mengembalikan lokasinya.
+  Future<String> saveBackup(String name, String text, {int keep = 3}) async {
+    try {
+      return await _channel.invokeMethod<String>(
+              'saveBackup', {'name': name, 'text': text, 'keep': keep}) ??
+          name;
+    } on PlatformException catch (e) {
+      throw SourceException('Gagal menyimpan cadangan: ${e.message}');
+    } on MissingPluginException {
+      throw const SourceException('Cadangan otomatis hanya ada di aplikasi Android.');
+    }
+  }
+
+  /// Pintasan ikon yang membuka aplikasi: resume, favorites, offline.
+  Future<String?> takeShortcut() async {
+    try {
+      return await _channel.invokeMethod<String>('takeShortcut');
+    } catch (_) {
+      return null;
+    }
+  }
 
   Future<List<Album>> searchAlbums(String query) async =>
       (await _list('searchAlbums', {'query': query}, 'Gagal mencari album'))
@@ -173,7 +246,8 @@ class YoutubeSource {
     } catch (_) {}
   }
 
-  /// Perintah dari widget: previous, toggle, next, refreshWidget.
+  /// Perintah dari widget (previous, toggle, next, refreshWidget) dan
+  /// pintasan ikon ("shortcut:resume" dan seterusnya).
   void onControl(void Function(String command) handler) {
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'control') handler(call.arguments as String);
@@ -207,6 +281,7 @@ class YoutubeSource {
         format: m['format'] as String? ?? '?',
         mimeType: m['mimeType'] as String? ?? 'audio/mp4',
         contentLength: (m['contentLength'] as num).toInt(),
+        loudnessDb: (m['loudnessDb'] as num?)?.toDouble(),
         song: song.copyWith(
           artUrl: song.artUrl ?? m['thumbnail'] as String?,
           durationSec: song.durationSec ?? (m['durationSec'] as num?)?.toInt(),

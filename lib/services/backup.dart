@@ -13,6 +13,7 @@ class LibraryData {
     required this.history,
     required this.playLog,
     required this.years,
+    this.followed = const [],
   });
 
   final List<Song> favorites;
@@ -20,6 +21,9 @@ class LibraryData {
   final List<PlayEntry> history;
   final List<PlayEvent> playLog;
   final Map<int, YearStats> years;
+
+  /// Artis yang diikuti: {name, url?, art?}.
+  final List<Map<String, dynamic>> followed;
 
   static const _app = 'ArchiveMusic';
   static const _version = 1;
@@ -34,6 +38,7 @@ class LibraryData {
         'history': history.map((e) => e.toJson()).toList(),
         'playLog': playLog.map((e) => e.toJson()).toList(),
         'years': YearStats.encodeAll(years),
+        'followed': followed,
       });
 
   /// Melempar [FormatException] kalau bukan file cadangan ArchiveMusic.
@@ -65,6 +70,10 @@ class LibraryData {
             .map((e) => PlayEvent.fromJson(map(e)))
             .toList(),
         years: YearStats.decodeAll(map(json['years'] ?? const {})),
+        followed: (json['followed'] as List? ?? const [])
+            .map((e) => map(e))
+            .where((m) => m['name'] is String)
+            .toList(),
       );
     } on TypeError {
       throw const FormatException('File cadangan rusak atau tidak lengkap.');
@@ -105,6 +114,11 @@ class LibraryData {
       if (mine == null || stats.plays > mine.plays) allYears[year] = stats;
     });
 
+    final artists = {for (final a in followed) (a['name'] as String).toLowerCase(): a};
+    for (final a in other.followed) {
+      artists.putIfAbsent((a['name'] as String).toLowerCase(), () => a);
+    }
+
     return LibraryData(
       favorites: {...favorites, ...other.favorites}.toList(),
       playlists: merged,
@@ -112,6 +126,7 @@ class LibraryData {
         ..sort((a, b) => b.lastPlayed.compareTo(a.lastPlayed)),
       playLog: log,
       years: allYears,
+      followed: artists.values.toList(),
     );
   }
 }

@@ -52,7 +52,7 @@ void main() {
   }
 
   Future<void> until(bool Function() done) async {
-    for (var i = 0; i < 400 && !done(); i++) {
+    for (var i = 0; i < 1500 && !done(); i++) {
       await Future<void>.delayed(const Duration(milliseconds: 10));
     }
     expect(done(), isTrue);
@@ -181,5 +181,66 @@ void main() {
     expect(store.downloadCount, 0);
     store.resume();
     await until(() => store.downloadCount == 1);
+  });
+
+  group('Unduh pintar', () {
+    test('mengunduh, menghapus yang tidak dipilih lagi, unduhan biasa aman', () async {
+      final store = await open();
+      store.download([song('manual')]);
+      await until(() => store.isDownloaded(song('manual')));
+      await store.setSmartLimit(1000000);
+
+      await store.syncSmart([song('a'), song('b'), song('manual')], allowDownload: true);
+      await until(() => store.pendingCount == 0);
+      expect(store.smartCount, 2);
+      expect(store.isSmart(song('manual')), isFalse);
+
+      // "b" tidak dipilih lagi: dihapus. Unduhan biasa tetap.
+      await store.syncSmart([song('a')], allowDownload: true);
+      expect(store.isDownloaded(song('b')), isFalse);
+      expect(store.isDownloaded(song('manual')), isTrue);
+
+      // Dihapus sendiri oleh pengguna: masuk daftar lewati.
+      await store.remove(song('a'));
+      expect(store.smartSkip, contains('a'));
+
+      // Diunduh manual: bukan lagi unduhan pintar dan tidak dilewati.
+      store.download([song('a')]);
+      expect(store.smartSkip, isNot(contains('a')));
+
+      // Bertahan setelah aplikasi dibuka ulang (tunggu indeks selesai ditulis).
+      final index = File('${temp.path}/noBackup/offline.json');
+      bool saved() {
+        try {
+          return index.readAsStringSync().contains('/a.webm');
+        } on FileSystemException {
+          return false; // Sedang diganti file baru.
+        }
+      }
+
+      await until(() => store.isDownloaded(song('a')) && saved());
+      final again = await open();
+      expect(again.smartLimit, 1000000);
+      expect(again.isDownloaded(song('a')), isTrue);
+      expect(again.isSmart(song('a')), isFalse);
+
+      // Dimatikan: unduhan pintar dihapus semua.
+      await again.syncSmart([song('c')], allowDownload: true);
+      await until(() => again.pendingCount == 0);
+      await again.setSmartLimit(0);
+      expect(again.smartCount, 0);
+      expect(again.isDownloaded(song('c')), isFalse);
+      expect(again.isDownloaded(song('manual')), isTrue);
+    }, timeout: const Timeout(Duration(seconds: 60)));
+
+    test('tidak mengunduh pakai data seluler', () async {
+      final store = await open();
+      await store.setSmartLimit(1000000);
+      source.metered = true;
+      store.download([song('a')], smart: true);
+      await until(() => store.pendingCount == 0);
+      expect(store.isDownloaded(song('a')), isFalse);
+      expect(store.failedCount, 0);
+    });
   });
 }

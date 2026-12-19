@@ -10,20 +10,25 @@
 
 ## ✨ Fitur
 
-* 🔎 **Pencarian YouTube Music** dengan daftar hasil, riwayat pencarian, dan kategori (Pop Indonesia, Galau, K-Pop, Lo-fi, dll).
+* 🔎 **Pencarian YouTube Music** dengan saran saat mengetik (ketik "shape", muncul "shape of you"), lagu dari koleksimu sendiri, riwayat pencarian, dan kategori (Pop Indonesia, Galau, K-Pop, Lo-fi, dll).
 * ✨ **Rekomendasi pribadi** dari artis yang paling sering kamu dengar, plus "Baru diputar" dan "Sering kamu dengar" di Beranda. Semua dihitung di HP, tanpa akun.
 * 🚫 **Bebas iklan & tanpa pelacakan.**
 * 🎧 **Kualitas audio otomatis:** Wi-Fi pakai Tinggi (±130 kbps), data seluler pakai Seimbang (Opus ±70 kbps, ±30 MB/jam). Bisa juga dipilih manual, termasuk Hemat (±50 kbps).
 * 🎬 **Splash & ikon sendiri:** logo equalizer yang bergerak saat aplikasi dibuka.
 * 📻 **Radio**: antrean habis? Musik lanjut sendiri ke lagu yang mirip. Bisa dimatikan.
 * 📥 **Unduhan offline & cache**: unduh lagu atau satu playlist sekaligus. Lagu yang selesai diputar juga disimpan otomatis (batas 300 MB, bisa diubah), jadi putar ulang tidak memakai kuota.
+* ✨ **Unduh pintar**: favorit dan 50 lagu tersering diunduh otomatis lewat Wi-Fi, dengan batas ukuran 500 MB sampai 4 GB.
+* 🔔 **Ikuti artis**: album & single terbaru dari artis yang kamu ikuti muncul di Beranda, yang baru diberi tanda.
 * 👤 **Halaman artis & album**, plus pencarian per lagu, album, atau artis.
 * ⏯️ **Lanjutkan sesi**: buka lagi aplikasinya, antrean dan posisi lagu terakhir masih ada.
 * 📱 **Widget layar utama** dan notifikasi dengan tombol sebelumnya, berikutnya, dan suka.
-* 🎚️ **Equalizer** 5 pita dengan preset dan bass boost.
+* 🎚️ **Equalizer** 5 pita dengan preset dan bass boost, **ratakan volume** (angka kenyaringan dari YouTube), dan **lewati hening**.
+* 🔂 **Ulangi A-B**: ulangi satu bagian lagu terus-menerus, cocok untuk latihan nyanyi atau gitar.
+* 👆 **Usap mini player** ke kiri/kanan untuk pindah lagu, dan **pintasan ikon** (tahan ikon aplikasi: Lanjutkan, Disukai, Acak offline).
 * 🧩 **Tebak Lagu**: kuis dari potongan lagu yang pernah kamu dengar.
-* 💾 **Cadangkan & pulihkan** favorit, playlist, dan riwayat lewat satu file.
-* ❤️ **Lagu yang Disukai & playlist sendiri**, antrean, "putar berikutnya", shuffle.
+* 💾 **Cadangkan & pulihkan** favorit, playlist, riwayat, dan artis yang diikuti lewat satu file. **Cadangan otomatis** tiap minggu ke folder Download/ArchiveMusic, jadi tetap ada walau aplikasi di-uninstall.
+* ❤️ **Lagu yang Disukai & playlist sendiri** dengan cover kolase otomatis, urutan lagu bisa diseret, antrean yang bisa diatur ulang, "putar berikutnya", shuffle.
+* 🪄 **Dibuat untukmu**: playlist otomatis dari riwayatmu, yaitu lagu yang biasa kamu putar di jam yang sama (pagi/siang/sore/malam), Baru ditemukan, Paling sering, dan Lama tak diputar.
 * 🔁 **Impor playlist Spotify** lewat link publik atau file CSV (exportify.app), otomatis dicocokkan ke YouTube Music.
 * 🕰️ **Kapsul Waktu**: "sebulan lalu kamu sering dengar ini".
 * 📊 **Rekap Mingguan & Tahunan**: total menit, lagu & artis teratas, tipe pendengar (mis. 🦉 Burung Hantu), bisa dibagikan sebagai gambar.
@@ -51,7 +56,7 @@ Flutter (UI, pemutar)  ──MethodChannel──▶  Java (android/app/src/main/
                                               └─ NewPipeExtractor ──▶ YouTube Music
 ```
 
-* **UI & pemutar:** Flutter, `just_audio`, `just_audio_background`.
+* **UI & pemutar:** Flutter, `just_audio`, `audio_service` (notifikasi & tombol headset).
 * **Pencarian & link audio:** [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor) (library yang sama dengan aplikasi NewPipe), dipanggil dari Java lewat `MethodChannel('archivemusic/youtube')`.
 * **Lirik:** LRCLIB, cadangan lyrics.ovh.
 * **Build & rilis:** GitHub Actions membangun APK setiap push. Push ke `main` membuat GitHub Release yang dipakai aplikasi untuk cek update.

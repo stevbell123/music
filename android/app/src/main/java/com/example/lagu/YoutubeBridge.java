@@ -1,9 +1,16 @@
 package com.example.lagu;
 
+import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Context;
+import android.database.Cursor;
 import android.net.ConnectivityManager;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.MediaStore;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -12,7 +19,11 @@ import org.schabi.newpipe.extractor.Image;
 import org.schabi.newpipe.extractor.InfoItem;
 import org.schabi.newpipe.extractor.NewPipe;
 import org.schabi.newpipe.extractor.ServiceList;
+import org.schabi.newpipe.extractor.channel.ChannelInfo;
 import org.schabi.newpipe.extractor.channel.ChannelInfoItem;
+import org.schabi.newpipe.extractor.channel.tabs.ChannelTabInfo;
+import org.schabi.newpipe.extractor.channel.tabs.ChannelTabs;
+import org.schabi.newpipe.extractor.linkhandler.ListLinkHandler;
 import org.schabi.newpipe.extractor.localization.ContentCountry;
 import org.schabi.newpipe.extractor.localization.Localization;
 import org.schabi.newpipe.extractor.playlist.PlaylistInfo;
@@ -26,10 +37,15 @@ import org.schabi.newpipe.extractor.stream.DeliveryMethod;
 import org.schabi.newpipe.extractor.stream.StreamInfo;
 import org.schabi.newpipe.extractor.stream.StreamInfoItem;
 
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.ArrayList;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -50,13 +66,17 @@ import io.flutter.plugin.common.MethodChannel;
  *  - search {query}            -> List lagu dari YouTube Music
  *  - stream {videoId, quality, urgent} -> URL audio + header untuk pemutar.
  *    urgent = ketukan pengguna; permintaan urgent yang lebih lama dibatalkan
- *  - searchArtists {query}     -> List artis {name, thumbnail}
+ *  - suggest {query}           -> saran kata kunci pencarian (List String)
+ *  - searchArtists {query}     -> List artis {name, url, thumbnail}
+ *  - releases {name, url}      -> {url, items}: album & single terbaru artis
  *  - searchAlbums {query}      -> List album {title, artist, url, thumbnail}
  *  - album {url}               -> List lagu dalam album
  *  - mix {videoId}             -> List lagu yang mirip (radio)
  *  - dirs                      -> folder penyimpanan aplikasi
  *  - equalizer {...}           -> lihat {@link AudioEffects}
  *  - widget {...}              -> perbarui {@link PlayerWidget}
+ *  - saveBackup {name, text, keep} -> simpan cadangan ke Download/ArchiveMusic
+ *  - takeShortcut              -> pintasan ikon yang membuka aplikasi (atau null)
  *  - version                   -> versi NewPipeExtractor (untuk layar tes)
  *  - isMetered                 -> true kalau pakai data seluler / hotspot berbayar
  */
@@ -104,6 +124,28 @@ final class YoutubeBridge implements MethodChannel.MethodCallHandler {
                         () -> urgent && ticket != latestUrgent.get()));
                 break;
             }
+            case "suggest": {
+                final String query = call.argument("query");
+                run(result, () -> ServiceList.YouTube.getSuggestionExtractor()
+                        .suggestionList(query == null ? "" : query));
+                break;
+            }
+            case "releases": {
+                final String name = call.argument("name");
+                final String url = call.argument("url");
+                run(result, () -> releases(name, url));
+                break;
+            }
+            case "saveBackup": {
+                final String name = call.argument("name");
+                final String text = call.argument("text");
+                final Integer keep = call.argument("keep");
+                run(result, () -> saveBackup(name, text, keep == null ? 3 : keep));
+                break;
+            }
+            case "takeShortcut":
+                result.success(MainActivity.takeShortcut());
+                break;
             case "searchArtists": {
                 final String query = call.argument("query");
                 run(result, () -> searchArtists(query));
@@ -219,6 +261,7 @@ final class YoutubeBridge implements MethodChannel.MethodCallHandler {
             if (!(item instanceof ChannelInfoItem)) continue;
             final Map<String, Object> map = new HashMap<>();
             map.put("name", item.getName());
+            map.put("url", item.getUrl());
             map.put("thumbnail", bestImage(item.getThumbnails()));
             out.add(map);
         }
@@ -239,6 +282,153 @@ final class YoutubeBridge implements MethodChannel.MethodCallHandler {
         return out;
     }
 
+    /**
+     * Rilisan terbaru artis dari tab "Rilisan" channel resminya (terbaru
+     * dulu). Hasil pencarian artis YouTube Music menunjuk ke channel
+     * "- Topic" yang tidak punya tab, jadi channel resmi dicari lewat nama:
+     * channel bercentang dengan nama yang sama persis.
+     * Mengembalikan {url: link channel yang dipakai, items: [...]}.
+     */
+    private Map<String, Object> releases(@Nullable String name, @Nullable String url)
+            throws Exception {
+        ChannelInfo channel = null;
+        if (url != null) {
+            final ChannelInfo saved = ChannelInfo.getInfo(ServiceList.YouTube, url);
+            if (releaseTab(saved) != null) channel = saved;
+        }
+        if (channel == null && name != null) {
+            final String found = findArtistChannel(name);
+            if (found != null) channel = ChannelInfo.getInfo(ServiceList.YouTube, found);
+        }
+        final Map<String, Object> result = new HashMap<>();
+        final List<Map<String, Object>> out = new ArrayList<>();
+        result.put("items", out);
+        final ListLinkHandler tab = channel == null ? null : releaseTab(channel);
+        if (tab == null) return result;
+        result.put("url", channel.getUrl());
+        for (InfoItem item : ChannelTabInfo.getInfo(ServiceList.YouTube, tab).getRelatedItems()) {
+            final Map<String, Object> map = new HashMap<>();
+            map.put("title", item.getName());
+            map.put("artist", cleanArtist(channel.getName()));
+            map.put("url", item.getUrl());
+            map.put("thumbnail", bestImage(item.getThumbnails()));
+            if (item instanceof PlaylistInfoItem) {
+                map.put("kind", "album");
+            } else if (item instanceof StreamInfoItem) {
+                map.put("kind", "song");
+                map.put("videoId", ServiceList.YouTube.getStreamLHFactory().getId(item.getUrl()));
+                map.put("durationSec", ((StreamInfoItem) item).getDuration());
+            } else {
+                continue;
+            }
+            out.add(map);
+            if (out.size() >= 12) break;
+        }
+        return result;
+    }
+
+    /** Tab rilisan (album & single), atau tab video kalau tidak ada. */
+    @Nullable
+    private static ListLinkHandler releaseTab(ChannelInfo channel) {
+        ListLinkHandler videos = null;
+        for (ListLinkHandler tab : channel.getTabs()) {
+            final List<String> filters = tab.getContentFilters();
+            if (filters.contains(ChannelTabs.ALBUMS)) return tab;
+            if (filters.contains(ChannelTabs.VIDEOS)) videos = tab;
+        }
+        return videos;
+    }
+
+    /** Channel resmi artis: bercentang dan namanya sama persis. */
+    @Nullable
+    private static String findArtistChannel(String name) throws Exception {
+        final String wanted = name.trim();
+        String fallback = null;
+        for (InfoItem item : searchItems(wanted, YoutubeSearchQueryHandlerFactory.CHANNELS)) {
+            if (!(item instanceof ChannelInfoItem)) continue;
+            final ChannelInfoItem c = (ChannelInfoItem) item;
+            if (!wanted.equalsIgnoreCase(c.getName().trim())) continue;
+            if (c.isVerified()) return c.getUrl();
+            if (fallback == null) fallback = c.getUrl();
+        }
+        return fallback;
+    }
+
+    private static final String BACKUP_PREFIX = "ArchiveMusic-cadangan-";
+
+    /**
+     * Simpan cadangan ke folder Download/ArchiveMusic supaya tetap ada walau
+     * aplikasi di-uninstall. Hanya [keep] file terbaru milik aplikasi ini
+     * yang disimpan. Android 9 ke bawah: folder aplikasi di memori HP.
+     * Mengembalikan lokasi file untuk ditampilkan.
+     */
+    private String saveBackup(String name, String text, int keep) throws IOException {
+        final byte[] data = text.getBytes(StandardCharsets.UTF_8);
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            final File dir = new File(context.getExternalFilesDir(null), "cadangan");
+            if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Folder tidak bisa dibuat");
+            try (OutputStream out = new FileOutputStream(new File(dir, name))) {
+                out.write(data);
+            }
+            final File[] files = dir.listFiles((d, n) -> n.startsWith(BACKUP_PREFIX));
+            if (files != null) {
+                Arrays.sort(files, (a, b) -> b.getName().compareTo(a.getName()));
+                for (int i = keep; i < files.length; i++) {
+                    //noinspection ResultOfMethodCallIgnored
+                    files[i].delete();
+                }
+            }
+            return new File(dir, name).getPath();
+        }
+
+        final ContentResolver resolver = context.getContentResolver();
+        final Uri collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
+        final String folder = Environment.DIRECTORY_DOWNLOADS + "/ArchiveMusic/";
+        // Hanya file buatan aplikasi ini yang terlihat (tanpa izin tambahan).
+        final List<String> names = new ArrayList<>();
+        final List<Long> ids = new ArrayList<>();
+        try (Cursor c = resolver.query(collection,
+                new String[]{MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME},
+                MediaStore.MediaColumns.RELATIVE_PATH + "=?", new String[]{folder},
+                MediaStore.MediaColumns.DISPLAY_NAME + " DESC")) {
+            while (c != null && c.moveToNext()) {
+                ids.add(c.getLong(0));
+                names.add(c.getString(1));
+            }
+        }
+        Uri target = null;
+        final int existing = names.indexOf(name);
+        if (existing >= 0) {
+            target = Uri.withAppendedPath(collection, String.valueOf(ids.get(existing)));
+        } else {
+            final ContentValues values = new ContentValues();
+            values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+            values.put(MediaStore.MediaColumns.MIME_TYPE, "application/json");
+            values.put(MediaStore.MediaColumns.RELATIVE_PATH, folder);
+            target = resolver.insert(collection, values);
+            if (target == null) throw new IOException("File cadangan tidak bisa dibuat");
+            names.add(0, name);
+            ids.add(0, -1L);
+        }
+        try (OutputStream out = resolver.openOutputStream(target, "wt")) {
+            if (out == null) throw new IOException("File cadangan tidak bisa ditulis");
+            out.write(data);
+        }
+        // Urut nama = urut tanggal (nama berisi tanggal).
+        final List<Integer> order = new ArrayList<>();
+        for (int i = 0; i < names.size(); i++) {
+            if (names.get(i) != null && names.get(i).startsWith(BACKUP_PREFIX)) order.add(i);
+        }
+        order.sort((a, b) -> names.get(b).compareTo(names.get(a)));
+        for (int i = keep; i < order.size(); i++) {
+            final long id = ids.get(order.get(i));
+            if (id >= 0) {
+                resolver.delete(Uri.withAppendedPath(collection, String.valueOf(id)), null, null);
+            }
+        }
+        return folder + name;
+    }
+
     private static List<InfoItem> searchItems(String query, String filter) throws Exception {
         final SearchExtractor extractor = ServiceList.YouTube.getSearchExtractor(
                 query, Collections.singletonList(filter), "");
@@ -255,6 +445,8 @@ final class YoutubeBridge implements MethodChannel.MethodCallHandler {
         for (int attempt = 0; attempt < MAX_LINK_ATTEMPTS; attempt++) {
             if (cancelled.getAsBoolean()) throw new IOException("dibatalkan");
             final Map<String, Object> map = extractStream(videoId, quality);
+            final Double loudness = SimpleDownloader.loudness(videoId);
+            if (loudness != null) map.put("loudnessDb", loudness);
             try {
                 final long length = probeLength(
                         (String) map.get("url"), (String) map.get("userAgent"));

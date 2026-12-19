@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:palette_generator/palette_generator.dart';
@@ -9,6 +11,8 @@ import '../core/theme/app_theme.dart';
 import '../models/equalizer_settings.dart';
 import '../models/play_entry.dart';
 import '../models/song.dart';
+import '../services/artist_follow.dart';
+import '../services/auto_playlists.dart';
 import '../services/backup.dart';
 import '../services/json_file.dart';
 import '../services/library_storage.dart';
@@ -37,8 +41,9 @@ class PlayerController extends ChangeNotifier {
         _metadata = metadata,
         _storage = storage,
         _reco = RecommendationService(source, storage) {
-    sleepTimer = SleepTimer(player);
+    sleepTimer = SleepTimer(player, baseVolume: () => _gain);
     offline = OfflineStore(source, qualityFor: effectiveQuality, locate: _locate);
+    follows = FollowedArtists(source);
   }
 
   final YoutubeSource _source;
@@ -52,7 +57,28 @@ class PlayerController extends ChangeNotifier {
   /// Unduhan & cache. Punya listener sendiri supaya progres unduh tidak
   /// menggambar ulang seluruh aplikasi.
   late final OfflineStore offline;
+
+  /// Artis yang diikuti & rilisan terbarunya.
+  late final FollowedArtists follows;
   final Random _random = Random();
+
+  /// Selesai saat init (dipakai pintasan ikon yang datang lebih awal).
+  final Completer<void> _ready = Completer();
+
+  /// Ratakan volume: lagu yang lebih keras dari patokan YouTube dikecilkan.
+  bool _normalize = true;
+  double _gain = 1.0;
+  bool _skipSilence = false;
+
+  /// Ulangi A-B: bagian lagu yang diulang terus.
+  Duration? _abStart;
+  Duration? _abEnd;
+  StreamSubscription<Duration>? _abWatch;
+
+  Timer? _smartTimer;
+  bool _autoBackup = true;
+  DateTime? _lastBackupAt;
+  String? _lastBackupPath;
 
   /// Warna tema yang mengikuti cover lagu (dipakai MaterialApp & latar).
   final ValueNotifier<AppColors> themeColors = ValueNotifier(AppColors.initial);
@@ -152,6 +178,42 @@ class PlayerController extends ChangeNotifier {
 
   EqualizerSettings get equalizer => _equalizer;
 
+  bool get normalizeVolume => _normalize;
+
+  /// Berapa dB lagu sekarang dikecilkan oleh "Ratakan volume" (null = tidak).
+  double? get volumeCutDb {
+    final gain = _normalize ? gainFor(_loudnessDb) : 1.0;
+    return gain >= 1.0 ? null : -20 * log(gain) / ln10;
+  }
+  bool get skipSilence => _skipSilence;
+  bool get autoBackup => _autoBackup;
+  DateTime? get lastBackupAt => _lastBackupAt;
+  String? get lastBackupPath => _lastBackupPath;
+
+  Duration? get abStart => _abStart;
+  Duration? get abEnd => _abEnd;
+
+  /// Playlist yang disusun dari riwayat putar. Dihitung ulang hanya kalau
+  /// riwayat, bagian hari, atau tanggal berubah.
+  List<AutoPlaylist> autoPlaylists() {
+    final now = DateTime.now();
+    final key = (
+      _playLog.length,
+      _history.length,
+      _history.firstOrNull?.song.key,
+      AutoPlaylists.slotFor(now.hour).$1,
+      now.day,
+    );
+    if (key != _autoKey) {
+      _autoKey = key;
+      _autoCache = AutoPlaylists(history: _history, log: _playLog, now: now).build();
+    }
+    return _autoCache!;
+  }
+
+  Object? _autoKey;
+  List<AutoPlaylist>? _autoCache;
+
   /// Lagu dari sesi sebelumnya yang belum dimuat, atau pemutar sedang mati.
   bool get _needsLoad => player.processingState == ProcessingState.idle;
 
@@ -221,6 +283,14 @@ class PlayerController extends ChangeNotifier {
     _playLog = (await _storage.loadPlayLog()).map(PlayEvent.fromJson).toList();
     _radio = await _storage.loadRadio();
     _equalizer = await _storage.loadEqualizer();
+    _normalize = await _storage.loadFlag('normalize_volume', fallback: true);
+    _skipSilence = await _storage.loadFlag('skip_silence', fallback: false);
+    _autoBackup = await _storage.loadFlag('auto_backup', fallback: true);
+    final backupAt = int.tryParse(await _storage.loadText('auto_backup_at') ?? '');
+    if (backupAt != null) _lastBackupAt = DateTime.fromMillisecondsSinceEpoch(backupAt);
+    _lastBackupPath = await _storage.loadText('auto_backup_path');
+    if (_skipSilence) unawaited(player.setSkipSilenceEnabled(true).catchError((_) {}));
+    await follows.load();
     player.androidAudioSessionIdStream.listen((_) {
       if (_equalizer.enabled) _applyEqualizer();
     });
@@ -230,18 +300,50 @@ class PlayerController extends ChangeNotifier {
     });
     _source.onControl(_onWidgetCommand);
 
-    final dirs = await _source.dirs();
-    if (dirs != null) {
-      try {
-        await offline.init(dirs);
-      } catch (_) {
-        // Tanpa penyimpanan offline, streaming tetap jalan.
-      }
-      await _loadYears(JsonFile('${dirs.files}/tahunan.json'));
-      await _restoreSession(JsonFile('${dirs.noBackup}/sesi.json'));
-      _lifecycle = AppLifecycleListener(onPause: _saveSession);
+    if (!await _initFiles() && !kIsWeb && Platform.isAndroid) {
+      // Aplikasi dinyalakan sistem tanpa layar (mis. Bluetooth membaca daftar
+      // pemutar musik saat HP baru menyala): bridge Java baru terpasang saat
+      // layar dibuka. Coba lagi saat itu, supaya unduhan & sesi tetap dimuat.
+      _waitForBridge = AppLifecycleListener(onResume: _retryFiles, onShow: _retryFiles);
     }
     _notify();
+    _ready.complete();
+    final shortcut = await _source.takeShortcut();
+    if (shortcut != null) unawaited(runShortcut(shortcut));
+  }
+
+  AppLifecycleListener? _waitForBridge;
+  bool _filesReady = false;
+
+  Future<void> _retryFiles() async {
+    if (_filesReady || _disposed) return;
+    if (await _initFiles()) {
+      _waitForBridge?.dispose();
+      _waitForBridge = null;
+      _notify();
+    }
+  }
+
+  /// Folder dari Android: unduhan, rekap tahunan, sesi terakhir. False kalau
+  /// bridge Java belum siap.
+  Future<bool> _initFiles() async {
+    if (_filesReady) return true;
+    final dirs = await _source.dirs();
+    if (dirs == null || _filesReady) return _filesReady;
+    _filesReady = true;
+    try {
+      await offline.init(dirs);
+    } catch (_) {
+      // Tanpa penyimpanan offline, streaming tetap jalan.
+    }
+    await _loadYears(JsonFile('${dirs.files}/tahunan.json'));
+    await _restoreSession(JsonFile('${dirs.noBackup}/sesi.json'));
+    _lifecycle = AppLifecycleListener(onPause: _saveSession);
+    // Pekerjaan latar ditunda supaya aplikasi terasa cepat saat dibuka.
+    _scheduleSmartSync(const Duration(seconds: 8));
+    Timer(const Duration(seconds: 15), () => runAutoBackup().catchError((_) => null));
+    Timer(const Duration(seconds: 5), () => follows.refresh());
+    return true;
   }
 
   Future<void> _loadYears(JsonFile file) async {
@@ -295,9 +397,36 @@ class PlayerController extends ChangeNotifier {
     });
   }
 
+  // ---------------------------------------------------------- pintasan ikon
+
+  /// Pintasan saat ikon aplikasi ditahan: resume, favorites, offline.
+  Future<void> runShortcut(String action) async {
+    await _ready.future;
+    try {
+      switch (action) {
+        case 'resume':
+          if (_currentSong != null) {
+            await resume();
+          } else if (_history.isNotEmpty) {
+            await playSong(_history.first.song);
+          }
+        case 'favorites':
+          await playList(_favorites, shuffle: true);
+        case 'offline':
+          await playList(offline.playable, shuffle: true);
+      }
+    } catch (_) {
+      // Pintasan tidak punya layar untuk pesan error; biarkan saja.
+    }
+  }
+
   // ---------------------------------------------------- widget & equalizer
 
   void _onWidgetCommand(String command) {
+    if (command.startsWith('shortcut:')) {
+      unawaited(runShortcut(command.substring('shortcut:'.length)));
+      return;
+    }
     Future<void> run() => switch (command) {
           'toggle' => togglePlay(),
           'next' => skipNext(),
@@ -398,6 +527,7 @@ class PlayerController extends ChangeNotifier {
     await _storage.savePlayLog(const []);
     await _storage.saveRecoCache({});
     loadRecommendations();
+    _scheduleSmartSync();
   }
 
   Future<void> _recordPlay(Song song) async {
@@ -417,6 +547,7 @@ class PlayerController extends ChangeNotifier {
     _playLog.add(PlayEvent(song.key, now, song.durationSec ?? 0));
     _notify();
     _yearsFile?.write(YearStats.encodeAll(_years));
+    _scheduleSmartSync();
     await _storage.saveHistory(_history);
     await _storage.savePlayLog(_playLog.map((e) => e.toJson()).toList());
   }
@@ -428,6 +559,7 @@ class PlayerController extends ChangeNotifier {
     if (!changed && streamInfo == _currentStreamInfo) return;
     _currentSong = song;
     _currentStreamInfo = streamInfo;
+    if (changed) _clearAB();
     _notify();
     if (changed && song.artUrl != null) _updatePalette(song);
   }
@@ -543,6 +675,27 @@ class PlayerController extends ChangeNotifier {
 
   Future<List<Song>> search(String query) => _source.search(query.trim());
 
+  /// Lagu di koleksi sendiri (favorit, playlist, riwayat) yang judul atau
+  /// artisnya cocok. Untuk saran saat mengetik, tanpa internet.
+  List<Song> searchLibrary(String query, {int limit = 3}) {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return const [];
+    final seen = <String>{};
+    final found = <Song>[];
+    for (final song in [
+      ..._favorites,
+      ..._history.map((e) => e.song),
+      for (final list in _playlists.values) ...list,
+    ]) {
+      if (!seen.add(song.key)) continue;
+      if (song.title.toLowerCase().contains(q) || song.artist.toLowerCase().contains(q)) {
+        found.add(song);
+        if (found.length >= limit) break;
+      }
+    }
+    return found;
+  }
+
   /// Putar satu lagu saja (mis. dari hasil pencarian). Antrean konteks
   /// diganti dengan lagu ini. Melempar [SourceException] kalau gagal.
   Future<void> playSong(Song song) async {
@@ -599,6 +752,23 @@ class PlayerController extends ChangeNotifier {
     _notify();
   }
 
+  /// Pindahkan lagu di daftar "Berikutnya" (posisi dihitung dari 0).
+  void moveInQueue(int from, int to) {
+    final base = _contextIndex + 1;
+    if (from < 0 || to < 0 || base + from >= _context.length) return;
+    final song = _context.removeAt(base + from);
+    _context.insert(min(base + to, _context.length), song);
+    _notify();
+    unawaited(_prefetchNext());
+  }
+
+  void removeFromQueueAt(int offset) {
+    final i = _contextIndex + 1 + offset;
+    if (offset < 0 || i >= _context.length) return;
+    _context.removeAt(i);
+    _notify();
+  }
+
   void removeFromQueue(Song song) {
     final i = _context.lastIndexOf(song);
     if (i > _contextIndex) {
@@ -634,6 +804,15 @@ class PlayerController extends ChangeNotifier {
   Future<void> pause() => player.pause();
 
   Future<void> togglePlay() => player.playing && !_needsLoad ? pause() : resume();
+
+  /// Langsung ke lagu sebelumnya (usap mini player), tanpa aturan 3 detik.
+  Future<void> previousTrack() async {
+    if (_contextIndex <= 0) {
+      if (canSeek) await player.seek(Duration.zero);
+      return;
+    }
+    await _playContextAt(_contextIndex - 1);
+  }
 
   Future<void> skipPrevious() async {
     if (_contextIndex <= 0 || (canSeek && player.position > const Duration(seconds: 3))) {
@@ -741,7 +920,8 @@ class PlayerController extends ChangeNotifier {
   Future<bool> _startFile(OfflineEntry entry, int token, Duration startAt) {
     offline.markUsed(entry);
     return _startSource(AudioSource.file(entry.path), entry.song,
-        '${entry.info} · offline', token, startAt);
+        '${entry.info} · offline', token, startAt,
+        loudnessDb: entry.loudnessDb);
   }
 
   Future<Song> _locate(Song song) async {
@@ -788,14 +968,15 @@ class PlayerController extends ChangeNotifier {
         return fresh.contentLength == stream.contentLength ? Uri.parse(fresh.url) : null;
       },
     );
-    return _startSource(source, resolved, stream.info, token, startAt, writer: writer);
+    return _startSource(source, resolved, stream.info, token, startAt,
+        writer: writer, loudnessDb: stream.loudnessDb);
   }
 
   /// Pasang sumber ke pemutar lalu tunggu sampai benar-benar siap.
   /// False kalau macet/ditolak dalam [_startTimeout].
   Future<bool> _startSource(
       AudioSource source, Song song, String info, int token, Duration startAt,
-      {CacheWriter? writer}) async {
+      {CacheWriter? writer, double? loudnessDb}) async {
     _sourceReplaced = true;
     _cacheWriter?.discard();
     _cacheWriter = writer;
@@ -807,6 +988,8 @@ class PlayerController extends ChangeNotifier {
           .timeout(_startTimeout);
       if (token != _loadToken) return true;
       _showSong(song, info);
+      _loudnessDb = loudnessDb;
+      _applyGain();
       unawaited(player.play());
       return true;
     } catch (_) {
@@ -917,6 +1100,7 @@ class PlayerController extends ChangeNotifier {
       _favorites.insert(0, song);
     }
     _notify();
+    _scheduleSmartSync();
     await _storage.saveFavorites(_favorites);
   }
 
@@ -980,6 +1164,16 @@ class PlayerController extends ChangeNotifier {
     return true;
   }
 
+  /// Ubah urutan lagu di playlist.
+  Future<void> movePlaylistSong(String name, int from, int to) async {
+    final list = _playlists[name];
+    if (list == null || from < 0 || from >= list.length) return;
+    final song = list.removeAt(from);
+    list.insert(to.clamp(0, list.length), song);
+    _notify();
+    await _storage.savePlaylists(_playlists);
+  }
+
   Future<void> removeFromPlaylist(String name, Song song) async {
     _playlists[name]?.remove(song);
     _notify();
@@ -994,6 +1188,7 @@ class PlayerController extends ChangeNotifier {
         history: _history,
         playLog: _playLog,
         years: _years,
+        followed: follows.exportList(),
       );
 
   String exportBackup() => _library.encode();
@@ -1015,8 +1210,138 @@ class PlayerController extends ChangeNotifier {
     await _storage.saveHistory(_history);
     await _storage.savePlayLog(_playLog.map((e) => e.toJson()).toList());
     await _yearsFile?.write(YearStats.encodeAll(_years));
+    await follows.importList(backup.followed);
     loadRecommendations();
+    _scheduleSmartSync();
     return backup;
+  }
+
+  // ------------------------------------------------- volume & lewati hening
+
+  double? _loudnessDb;
+
+  /// Sama seperti YouTube: lagu yang lebih keras dari patokan dikecilkan,
+  /// lagu yang pelan dibiarkan.
+  static double gainFor(double? loudnessDb) {
+    if (loudnessDb == null || loudnessDb <= 0) return 1.0;
+    return pow(10, -loudnessDb / 20).toDouble().clamp(0.2, 1.0);
+  }
+
+  void _applyGain() {
+    _gain = _normalize ? gainFor(_loudnessDb) : 1.0;
+    // Saat sleep timer mengecilkan volume, biarkan timer yang mengatur.
+    if (!sleepTimer.isFading) unawaited(player.setVolume(_gain));
+  }
+
+  Future<void> setNormalizeVolume(bool enabled) async {
+    _normalize = enabled;
+    _applyGain();
+    _notify();
+    await _storage.saveFlag('normalize_volume', enabled);
+  }
+
+  Future<void> setSkipSilence(bool enabled) async {
+    _skipSilence = enabled;
+    _notify();
+    await player.setSkipSilenceEnabled(enabled).catchError((_) {});
+    await _storage.saveFlag('skip_silence', enabled);
+  }
+
+  // ------------------------------------------------------------ ulangi A-B
+
+  /// Ketuk 1: tandai A. Ketuk 2: tandai B dan mulai mengulang. Ketuk 3: matikan.
+  void markAB() {
+    if (!canSeek) return;
+    final position = player.position;
+    if (_abStart == null) {
+      _abStart = position;
+    } else if (_abEnd == null) {
+      if (position <= _abStart! + const Duration(seconds: 1)) return;
+      _abEnd = position;
+      _abWatch = player.positionStream.listen((p) {
+        final start = _abStart;
+        final end = _abEnd;
+        if (start != null && end != null && p >= end) player.seek(start);
+      });
+    } else {
+      _clearAB();
+    }
+    _notify();
+  }
+
+  void _clearAB() {
+    _abWatch?.cancel();
+    _abWatch = null;
+    _abStart = null;
+    _abEnd = null;
+  }
+
+  void clearAB() {
+    _clearAB();
+    _notify();
+  }
+
+  // ---------------------------------------------------------- unduh pintar
+
+  Future<void> setSmartDownloadLimit(int bytes) async {
+    await offline.setSmartLimit(bytes);
+    if (bytes > 0) await syncSmartDownloads();
+  }
+
+  /// Ditunda sedikit supaya perubahan beruntun (mis. memutar beberapa lagu)
+  /// cukup dihitung sekali.
+  void _scheduleSmartSync([Duration delay = const Duration(seconds: 30)]) {
+    if (offline.smartLimit == 0) return;
+    _smartTimer?.cancel();
+    _smartTimer = Timer(delay, () => syncSmartDownloads().catchError((_) {}));
+  }
+
+  /// Favorit dan 50 lagu tersering, sebatas ukuran yang dipilih, diunduh
+  /// lewat Wi-Fi. Yang tidak masuk pilihan lagi dihapus.
+  Future<void> syncSmartDownloads() async {
+    final limit = offline.smartLimit;
+    if (limit == 0 || !offline.available) return;
+    final wanted = pickSmartDownloads(
+      favorites: _favorites,
+      top: topSongs(limit: 50),
+      limitBytes: limit,
+      skip: offline.smartSkip,
+      sizeOf: (s) => offline.entryFor(s)?.bytes ?? estimateSongBytes(s),
+    );
+    await offline.syncSmart(wanted, allowDownload: !await _source.isMetered());
+  }
+
+  // ------------------------------------------------------ cadangan otomatis
+
+  static const autoBackupEvery = Duration(days: 7);
+
+  Future<void> setAutoBackup(bool enabled) async {
+    _autoBackup = enabled;
+    _notify();
+    await _storage.saveFlag('auto_backup', enabled);
+    if (enabled) await runAutoBackup();
+  }
+
+  /// Cadangan mingguan ke Download/ArchiveMusic. [force]: sekarang juga.
+  /// Mengembalikan lokasi file, atau null kalau belum waktunya.
+  Future<String?> runAutoBackup({bool force = false}) async {
+    if (!force) {
+      if (!_autoBackup) return null;
+      final last = _lastBackupAt;
+      if (last != null && DateTime.now().difference(last) < autoBackupEvery) return null;
+      // Belum ada yang perlu dicadangkan.
+      if (_favorites.isEmpty && _playlists.isEmpty && _history.isEmpty) return null;
+    }
+    final now = DateTime.now();
+    final day = now.toIso8601String().substring(0, 10);
+    final path =
+        await _source.saveBackup('ArchiveMusic-cadangan-$day.json', exportBackup());
+    _lastBackupAt = now;
+    _lastBackupPath = path;
+    _notify();
+    await _storage.saveText('auto_backup_at', '${now.millisecondsSinceEpoch}');
+    await _storage.saveText('auto_backup_path', path);
+    return path;
   }
 
   void _notify() {
@@ -1028,6 +1353,10 @@ class PlayerController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _waitForBridge?.dispose();
+    _smartTimer?.cancel();
+    _abWatch?.cancel();
+    follows.dispose();
     _lifecycle?.dispose();
     _cacheWriter?.discard();
     offline.dispose();

@@ -164,6 +164,7 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                       onPressed: () => Navigator.pop(context),
                     ),
                     const Spacer(),
+                    _abButton(),
                     IconButton(
                       tooltip: 'Equalizer',
                       icon: Icon(Icons.equalizer_rounded,
@@ -223,12 +224,21 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                           if (_c.currentStreamInfo != null)
                             Padding(
                               padding: const EdgeInsets.only(top: 4),
-                              child: Text(_c.currentStreamInfo!,
+                              child: Text(
+                                  _c.volumeCutDb == null
+                                      ? _c.currentStreamInfo!
+                                      : '${_c.currentStreamInfo!} · volume '
+                                          '−${_c.volumeCutDb!.toStringAsFixed(1).replaceAll('.', ',')} dB',
                                   style: TextStyle(
                                       fontSize: 11, color: Colors.white.withValues(alpha: 0.45))),
                             ),
                         ],
                       ),
+                    ),
+                    IconButton(
+                      tooltip: 'Tambah ke playlist',
+                      icon: const Icon(Icons.playlist_add_rounded, color: Colors.white70, size: 28),
+                      onPressed: () => showAddToPlaylist(context, _c, song),
                     ),
                     IconButton(
                       icon: Icon(isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
@@ -248,6 +258,36 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
           ),
         );
       },
+    );
+  }
+
+  /// Ulangi A-B: ketuk untuk tandai A, ketuk lagi untuk B, ketuk ketiga mati.
+  Widget _abButton() {
+    final a = _c.abStart;
+    final b = _c.abEnd;
+    final active = a != null;
+    final label = a == null
+        ? 'A-B'
+        : b == null
+            ? 'A ${_fmt(a)} · B?'
+            : '${_fmt(a)}-${_fmt(b)}';
+    return Tooltip(
+      message: a == null
+          ? 'Ulangi A-B: tandai awal bagian'
+          : b == null
+              ? 'Ketuk lagi untuk menandai akhir bagian'
+              : 'Ketuk untuk berhenti mengulang',
+      child: TextButton(
+        style: TextButton.styleFrom(
+          foregroundColor: active ? Colors.black : Colors.white70,
+          backgroundColor: active ? context.accent : Colors.white.withValues(alpha: 0.08),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          minimumSize: const Size(0, 34),
+          shape: const StadiumBorder(),
+        ),
+        onPressed: _c.canSeek ? _c.markAB : null,
+        child: Text(label, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+      ),
     );
   }
 
