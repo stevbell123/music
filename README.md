@@ -66,7 +66,7 @@ PC:  Flutter ──JSON stdin/stdout──▶ desktop_engine ───┼─▶ 
                                                       ┘   (Java murni, dipakai bersama)
 ```
 
-* **UI & pemutar:** Flutter, `just_audio`, `audio_service` (notifikasi & tombol headset).
+* **UI & pemutar:** Flutter, `just_audio`, `audio_service` (notifikasi & tombol headset; di Windows lewat `audio_service_win` ke sesi media Windows).
 * **Pencarian & link audio:** [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor) (library yang sama dengan aplikasi NewPipe), dipanggil dari Java lewat `MethodChannel('archivemusic/youtube')`.
 * **Lirik:** LRCLIB, cadangan lyrics.ovh.
 * **Build & rilis:** GitHub Actions membangun APK setiap push. Push ke `main` membuat GitHub Release yang dipakai aplikasi untuk cek update.

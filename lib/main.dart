@@ -8,6 +8,7 @@ import 'player/player_controller.dart';
 import 'screens/splash_screen.dart';
 import 'services/library_storage.dart';
 import 'services/metadata_service.dart';
+import 'services/desktop_keys.dart';
 import 'services/youtube_source.dart';
 
 Future<void> main() async {
@@ -25,8 +26,20 @@ Future<void> main() async {
     metadata: MetadataService(),
     storage: LibraryStorage(),
   );
-  // Notifikasi, layar kunci, dan tombol headset (khusus HP).
-  if (!YoutubeSource.isWindows) await _initAudioService(controller);
+  // HP: notifikasi, layar kunci, tombol headset. PC (audio_service_win):
+  // sesi media Windows, jadi lagu tampil di panel volume, notch/dock, dan
+  // tombol media keyboard ikut berfungsi.
+  if (YoutubeSource.isWindows) {
+    // Di PC ini hanya tampilan tambahan: gagal pun aplikasi tetap jalan.
+    try {
+      await _initAudioService(controller);
+    } catch (e) {
+      debugPrint('Sesi media Windows gagal: $e');
+    }
+    DesktopKeys(controller).attach();
+  } else {
+    await _initAudioService(controller);
+  }
   // controller.init() dijalankan di AppBootstrap sambil intro tampil.
   runApp(ArchiveMusicApp(controller: controller));
 }
