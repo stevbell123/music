@@ -308,6 +308,8 @@ class PlayerController extends ChangeNotifier {
     }
     _notify();
     _ready.complete();
+    // Versi PC: nyalakan mesin Java selagi pengguna melihat Beranda.
+    unawaited(_source.warmUp());
     final shortcut = await _source.takeShortcut();
     if (shortcut != null) unawaited(runShortcut(shortcut));
   }

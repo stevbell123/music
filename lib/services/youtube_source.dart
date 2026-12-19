@@ -1,6 +1,10 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../models/song.dart';
+import 'desktop_engine.dart';
 import 'song_text.dart';
 
 /// [auto]: Wi-Fi = Tinggi, data seluler = Seimbang.
@@ -73,23 +77,43 @@ class SourceException implements Exception {
   String toString() => message;
 }
 
-/// Pencarian dan pengambilan audio dari YouTube Music, dijalankan di HP
-/// lewat NewPipeExtractor (kode Java di android/app/src/main/java).
+/// Pencarian dan pengambilan audio dari YouTube Music lewat
+/// NewPipeExtractor. Di HP lewat bridge Java (android/app/src/main/java),
+/// di PC lewat [DesktopEngine] yang menjalankan kode Java yang sama.
 class YoutubeSource {
-  static const _channel = MethodChannel('archivemusic/youtube');
+  YoutubeSource({DesktopEngine? engine})
+      : _engine = engine ?? (isWindows ? DesktopEngine.windows() : null);
 
-  Future<List<Map<dynamic, dynamic>>> _list(
-      String method, Map<String, dynamic> args, String failure) async {
+  static const _channel = MethodChannel('archivemusic/youtube');
+  final DesktopEngine? _engine;
+
+  /// True di versi PC (Windows).
+  static bool get isWindows => !kIsWeb && Platform.isWindows;
+
+  /// Panggil bridge (HP) atau mesin (PC). Error menjadi [SourceException].
+  Future<Object?> _invoke(String method, Map<String, Object?> args, String failure) async {
     try {
-      return await _channel.invokeListMethod<Map<dynamic, dynamic>>(method, args) ??
-          const [];
+      final engine = _engine;
+      if (engine != null) return await engine.call(method, args);
+      return await _channel.invokeMethod<Object?>(method, args);
     } on PlatformException catch (e) {
+      throw SourceException('$failure: ${e.message}');
+    } on EngineException catch (e) {
       throw SourceException('$failure: ${e.message}');
     } on MissingPluginException {
       throw const SourceException(
-          'Sumber YouTube hanya tersedia di aplikasi Android.');
+          'Sumber YouTube hanya tersedia di aplikasi Android dan Windows.');
     }
   }
+
+  Future<List<Map<dynamic, dynamic>>> _list(
+      String method, Map<String, Object?> args, String failure) async {
+    final result = await _invoke(method, args, failure);
+    return result is List ? result.cast<Map<dynamic, dynamic>>() : const [];
+  }
+
+  /// Versi PC: nyalakan mesin lebih awal supaya pencarian pertama cepat.
+  Future<void> warmUp() async => _engine?.warmUp();
 
   static Iterable<Song> _songs(List<Map<dynamic, dynamic>> items) => items
       .map((m) => Song(
@@ -119,7 +143,8 @@ class YoutubeSource {
   /// Saran kata kunci saat mengetik, seperti di kolom cari YouTube.
   Future<List<String>> suggest(String query) async {
     try {
-      return await _channel.invokeListMethod<String>('suggest', {'query': query}) ?? const [];
+      final result = await _invoke('suggest', {'query': query}, 'Gagal memuat saran');
+      return result is List ? result.cast<String>() : const [];
     } catch (_) {
       return const [];
     }
@@ -128,16 +153,9 @@ class YoutubeSource {
   /// Rilisan terbaru artis: [Album] atau [Song], terbaru dulu. [channelUrl]
   /// adalah channel yang dipakai (simpan supaya tidak perlu mencari lagi).
   Future<(String?, List<Object>)> releases(String name, {String? channelUrl}) async {
-    final Map<dynamic, dynamic> data;
-    try {
-      data = await _channel.invokeMapMethod<dynamic, dynamic>(
-              'releases', {'name': name, 'url': channelUrl}) ??
-          const {};
-    } on PlatformException catch (e) {
-      throw SourceException('Gagal memuat rilisan: ${e.message}');
-    } on MissingPluginException {
-      throw const SourceException('Sumber YouTube hanya tersedia di aplikasi Android.');
-    }
+    final result = await _invoke(
+        'releases', {'name': name, 'url': channelUrl}, 'Gagal memuat rilisan');
+    final data = result is Map ? result : const {};
     final items = (data['items'] as List? ?? const []).cast<Map<dynamic, dynamic>>();
     return (data['url'] as String?, <Object>[
       for (final m in items)
@@ -159,8 +177,10 @@ class YoutubeSource {
     ]);
   }
 
-  /// Simpan file cadangan ke Download/ArchiveMusic. Mengembalikan lokasinya.
+  /// Simpan file cadangan ke Download/ArchiveMusic (HP) atau
+  /// Dokumen\ArchiveMusic (PC). Mengembalikan lokasinya.
   Future<String> saveBackup(String name, String text, {int keep = 3}) async {
+    if (isWindows) return _saveBackupWindows(name, text, keep);
     try {
       return await _channel.invokeMethod<String>(
               'saveBackup', {'name': name, 'text': text, 'keep': keep}) ??
@@ -172,8 +192,26 @@ class YoutubeSource {
     }
   }
 
+  Future<String> _saveBackupWindows(String name, String text, int keep) async {
+    final home = Platform.environment['USERPROFILE'] ?? Directory.systemTemp.path;
+    final dir = await Directory('$home\\Documents\\ArchiveMusic').create(recursive: true);
+    final file = File('${dir.path}\\$name');
+    await file.writeAsString(text, flush: true);
+    final old = dir
+        .listSync()
+        .whereType<File>()
+        .where((f) => f.uri.pathSegments.last.startsWith('ArchiveMusic-cadangan-'))
+        .toList()
+      ..sort((a, b) => b.path.compareTo(a.path));
+    for (final f in old.skip(keep)) {
+      await f.delete().catchError((_) => f);
+    }
+    return file.path;
+  }
+
   /// Pintasan ikon yang membuka aplikasi: resume, favorites, offline.
   Future<String?> takeShortcut() async {
+    if (isWindows) return null;
     try {
       return await _channel.invokeMethod<String>('takeShortcut');
     } catch (_) {
@@ -204,8 +242,22 @@ class YoutubeSource {
               ))
           .toList();
 
-  /// Null kalau bukan di Android (mis. saat tes).
+  /// Null kalau bukan di Android/Windows (mis. saat tes).
   Future<AppDirs?> dirs() async {
+    if (isWindows) {
+      final env = Platform.environment;
+      final local = env['LOCALAPPDATA'] ?? Directory.systemTemp.path;
+      final roaming = env['APPDATA'] ?? local;
+      final dirs = AppDirs(
+        files: '$roaming\\ArchiveMusic',
+        noBackup: '$local\\ArchiveMusic',
+        cache: '$local\\ArchiveMusic\\Cache',
+      );
+      for (final path in [dirs.files, dirs.noBackup, dirs.cache]) {
+        await Directory(path).create(recursive: true);
+      }
+      return dirs;
+    }
     try {
       final m = await _channel.invokeMapMethod<String, String>('dirs');
       if (m == null) return null;
@@ -222,6 +274,7 @@ class YoutubeSource {
     required List<int> gains,
     required int bass,
   }) async {
+    if (isWindows) return false;
     try {
       return await _channel.invokeMethod<bool>('equalizer', {
             'session': session,
@@ -236,6 +289,7 @@ class YoutubeSource {
   }
 
   Future<void> updateWidget(Song? song, {required bool playing, String? art}) async {
+    if (isWindows) return;
     try {
       await _channel.invokeMethod<void>('widget', {
         'title': song?.title,
@@ -249,6 +303,7 @@ class YoutubeSource {
   /// Perintah dari widget (previous, toggle, next, refreshWidget) dan
   /// pintasan ikon ("shortcut:resume" dan seterusnya).
   void onControl(void Function(String command) handler) {
+    if (isWindows) return;
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'control') handler(call.arguments as String);
     });
@@ -259,44 +314,42 @@ class YoutubeSource {
       {bool urgent = false}) async {
     final id = song.videoId;
     if (id == null) throw const SourceException('Lagu tidak punya videoId');
-    try {
-      final m = await _channel.invokeMapMethod<String, dynamic>('stream', {
-        'videoId': id,
-        'urgent': urgent,
-        'quality': switch (quality) {
-          AudioQuality.saver => 'saver',
-          AudioQuality.balanced => 'balanced',
-          AudioQuality.compat => 'compat',
-          _ => 'high',
+    final result = await _invoke(
+        'stream',
+        {
+          'videoId': id,
+          'urgent': urgent,
+          'quality': switch (quality) {
+            AudioQuality.saver => 'saver',
+            AudioQuality.balanced => 'balanced',
+            AudioQuality.compat => 'compat',
+            _ => 'high',
+          },
         },
-      });
-      if (m == null) throw const SourceException('Respons kosong');
-      final ua = m['userAgent'] as String?;
-      final bitrate = (m['bitrateKbps'] as num?)?.toInt() ?? 0;
-      return ResolvedStream(
-        url: m['url'] as String,
-        headers: ua == null ? const {} : {'User-Agent': ua},
-        // NewPipe memberi bitrate dalam kbps.
-        bitrateKbps: bitrate,
-        format: m['format'] as String? ?? '?',
-        mimeType: m['mimeType'] as String? ?? 'audio/mp4',
-        contentLength: (m['contentLength'] as num).toInt(),
-        loudnessDb: (m['loudnessDb'] as num?)?.toDouble(),
-        song: song.copyWith(
-          artUrl: song.artUrl ?? m['thumbnail'] as String?,
-          durationSec: song.durationSec ?? (m['durationSec'] as num?)?.toInt(),
-        ),
-      );
-    } on PlatformException catch (e) {
-      throw SourceException('Gagal mengambil audio: ${e.message}');
-    } on MissingPluginException {
-      throw const SourceException(
-          'Sumber YouTube hanya tersedia di aplikasi Android.');
-    }
+        'Gagal mengambil audio');
+    if (result is! Map) throw const SourceException('Respons kosong');
+    final m = Map<String, dynamic>.from(result);
+    final ua = m['userAgent'] as String?;
+    final bitrate = (m['bitrateKbps'] as num?)?.toInt() ?? 0;
+    return ResolvedStream(
+      url: m['url'] as String,
+      headers: ua == null ? const {} : {'User-Agent': ua},
+      // NewPipe memberi bitrate dalam kbps.
+      bitrateKbps: bitrate,
+      format: m['format'] as String? ?? '?',
+      mimeType: m['mimeType'] as String? ?? 'audio/mp4',
+      contentLength: (m['contentLength'] as num).toInt(),
+      loudnessDb: (m['loudnessDb'] as num?)?.toDouble(),
+      song: song.copyWith(
+        artUrl: song.artUrl ?? m['thumbnail'] as String?,
+        durationSec: song.durationSec ?? (m['durationSec'] as num?)?.toInt(),
+      ),
+    );
   }
 
-  /// True kalau koneksi berbayar (data seluler / hotspot).
+  /// True kalau koneksi berbayar (data seluler / hotspot). PC: selalu false.
   Future<bool> isMetered() async {
+    if (isWindows) return false;
     try {
       return await _channel.invokeMethod<bool>('isMetered') ?? true;
     } catch (_) {
@@ -306,7 +359,7 @@ class YoutubeSource {
 
   Future<String> extractorVersion() async {
     try {
-      return await _channel.invokeMethod<String>('version') ?? '?';
+      return '${await _invoke('version', const {}, 'Gagal') ?? '?'}';
     } catch (_) {
       return '?';
     }

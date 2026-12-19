@@ -1,8 +1,9 @@
 name: Build APK
 
-# Setiap push: analyze + build APK.
+# Setiap push: analyze + build APK (HP) dan ZIP Windows (PC).
 # Push ke main: sekaligus membuat GitHub Release v1.0.<nomor build>,
-# yang dicek oleh aplikasi untuk notifikasi update.
+# yang dicek oleh aplikasi untuk notifikasi update. Rilis tetap dibuat
+# walau build Windows gagal, supaya update HP tidak pernah terhambat.
 on:
   push:
     branches: ["**"]
@@ -74,8 +75,106 @@ jobs:
           name: ArchiveMusic-${{ env.BUILD_NAME }}
           path: ArchiveMusic-${{ env.BUILD_NAME }}.apk
 
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      BUILD_NUMBER: ${{ github.run_number }}
+      BUILD_NAME: 1.0.${{ github.run_number }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      # JDK lengkap (berisi jmods) untuk membuat runtime Java mini.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14"
+
+      - name: Mesin NewPipe untuk PC
+        run: |
+          gradle -p desktop_engine installDist --no-daemon
+          $lib = "desktop_engine/build/install/archivemusic-engine/lib"
+          $jars = (Get-ChildItem "$lib/*.jar").FullName
+          $mods = (jdeps --ignore-missing-deps --print-module-deps --multi-release 21 --class-path "$lib/*" $jars | Select-Object -Last 1).Trim()
+          Write-Host "Modul Java: $mods"
+          jlink --add-modules "$mods,jdk.crypto.ec,jdk.localedata" --include-locales=en,id `
+            --strip-debug --no-man-pages --no-header-files --compress=zip-6 --output engine/runtime
+          Copy-Item $lib engine/lib -Recurse
+          "Ukuran mesin: {0:N1} MB" -f ((Get-ChildItem engine -Recurse | Measure-Object Length -Sum).Sum / 1MB)
+
+      - name: Tes mesin & ukur RAM
+        run: |
+          $psi = [Diagnostics.ProcessStartInfo]::new("$PWD/engine/runtime/bin/java.exe")
+          $psi.Arguments = '-Xmx40m -Xms8m -Xss512k -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:CICompilerCount=1 -XX:ReservedCodeCacheSize=16m -XX:MaxMetaspaceSize=64m -XX:MaxDirectMemorySize=8m -XX:-UsePerfData -cp "engine/lib/*" com.example.lagu.Engine'
+          $psi.RedirectStandardInput = $true
+          $psi.RedirectStandardOutput = $true
+          $psi.UseShellExecute = $false
+          $p = [Diagnostics.Process]::Start($psi)
+          function Kirim($json) {
+            $p.StandardInput.WriteLine($json); $p.StandardInput.Flush()
+            $t = $p.StandardOutput.ReadLineAsync()
+            if (-not $t.Wait(60000)) { return $null }
+            return $t.Result
+          }
+          # Wajib: mesin bisa jalan dengan runtime mini.
+          $ping = Kirim '{"id":1,"method":"ping"}'
+          if ($ping -notmatch 'pong') { throw "Mesin tidak jalan: $ping" }
+          Write-Host "ping: $ping"
+          # Butuh internet ke YouTube; server GitHub kadang diblokir, jadi hanya info.
+          $cari = Kirim '{"id":2,"method":"search","args":{"query":"Tulus Monokrom"}}'
+          if ($cari -match '"result":\[\{') { Write-Host "cari: berhasil" } else { $teks = "$cari"; Write-Host "::warning::cari gagal: $($teks.Substring(0, [Math]::Min(200, $teks.Length)))" }
+          $p.Refresh()
+          "RAM mesin (puncak): {0} MB" -f [Math]::Round($p.PeakWorkingSet64 / 1MB)
+          $p.StandardInput.Close()
+          if (-not $p.WaitForExit(10000)) { $p.Kill(); throw "Mesin tidak berhenti saat stdin ditutup" }
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.38.x
+          cache: true
+
+      - run: flutter pub get
+
+      - name: Build Windows
+        run: flutter build windows --release --build-name="$env:BUILD_NAME" --build-number="$env:BUILD_NUMBER"
+
+      - name: Paketkan ZIP
+        run: |
+          $out = "build/windows/x64/runner/Release"
+          Copy-Item engine "$out/engine" -Recurse
+          Compress-Archive -Path "$out/*" -DestinationPath "ArchiveMusic-$env:BUILD_NAME-windows.zip"
+          "Ukuran ZIP: {0:N1} MB" -f ((Get-Item "ArchiveMusic-$env:BUILD_NAME-windows.zip").Length / 1MB)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ArchiveMusic-${{ env.BUILD_NAME }}-windows
+          path: ArchiveMusic-${{ env.BUILD_NAME }}-windows.zip
+
+  release:
+    # Butuh APK; ZIP Windows ikut kalau berhasil dibuat.
+    if: always() && github.ref == 'refs/heads/main' && needs.build.result == 'success'
+    needs: [build, windows]
+    runs-on: ubuntu-latest
+    env:
+      BUILD_NAME: 1.0.${{ github.run_number }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: ArchiveMusic-*
+          merge-multiple: true
+
+      - run: ls -la dist
+
       - name: Buat GitHub Release
-        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.BUILD_NAME }}
@@ -84,5 +183,5 @@ jobs:
             Build otomatis dari commit ${{ github.sha }}.
 
             ${{ github.event.head_commit.message }}
-          files: ArchiveMusic-${{ env.BUILD_NAME }}.apk
+          files: dist/*
           make_latest: true

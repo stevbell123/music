@@ -39,6 +39,15 @@
 * 🔔 **Notifikasi update**: aplikasi mengecek GitHub Releases saat dibuka.
 * 🧪 **Tes sumber audio** di menu Pengaturan untuk mengecek apakah ekstraksi berjalan di HP.
 
+## 💻 Versi PC (Windows)
+
+Unduh `ArchiveMusic-1.0.x-windows.zip` dari [Releases](../../releases), ekstrak, lalu jalankan `ArchiveMusic.exe`. Tidak perlu memasang Java: runtime Java mini sudah ada di folder `engine`.
+
+* Kode, tampilan, dan file cadangan sama dengan versi HP. Cadangan dari HP bisa dipulihkan di PC.
+* Sumber lagu memakai NewPipeExtractor yang sama, dijalankan sebagai mesin Java kecil (`desktop_engine/`). Mesin hanya hidup saat mencari atau mengambil link lagu (±70 MB), lalu mati sendiri setelah 3 menit tidak dipakai.
+* Belum ada di PC: equalizer, lewati hening, widget, pintasan ikon, dan notifikasi.
+* Update: aplikasi memberi tahu kalau ada versi baru. Tutup aplikasi, ekstrak ZIP baru, lalu timpa folder lama.
+
 ## 📶 Pemakaian kuota
 
 | Kualitas | Bitrate | Per lagu (±3,5 menit) | Per jam |
@@ -52,8 +61,9 @@
 ## 🏗️ Arsitektur
 
 ```
-Flutter (UI, pemutar)  ──MethodChannel──▶  Java (android/app/src/main/java)
-                                              └─ NewPipeExtractor ──▶ YouTube Music
+HP:  Flutter ──MethodChannel──▶ YoutubeBridge (Java) ─┐
+PC:  Flutter ──JSON stdin/stdout──▶ desktop_engine ───┼─▶ NewPipeCore ──▶ YouTube Music
+                                                      ┘   (Java murni, dipakai bersama)
 ```
 
 * **UI & pemutar:** Flutter, `just_audio`, `audio_service` (notifikasi & tombol headset).

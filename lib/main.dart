@@ -1,5 +1,6 @@
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
+import 'package:just_audio_media_kit/just_audio_media_kit.dart';
 
 import 'core/theme/app_theme.dart';
 import 'player/audio_handler.dart';
@@ -11,12 +12,26 @@ import 'services/youtube_source.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (YoutubeSource.isWindows) {
+    // Versi PC: pemutar media_kit (libmpv). Buffer kecil supaya hemat RAM;
+    // audio YouTube tetap diambil per potongan oleh ChunkedAudioSource.
+    JustAudioMediaKit.title = 'ArchiveMusic';
+    JustAudioMediaKit.bufferSize = 4 * 1024 * 1024;
+    JustAudioMediaKit.pitch = false;
+    JustAudioMediaKit.ensureInitialized(windows: true, linux: false);
+  }
   final controller = PlayerController(
     source: YoutubeSource(),
     metadata: MetadataService(),
     storage: LibraryStorage(),
   );
-  // Notifikasi, layar kunci, dan tombol headset.
+  // Notifikasi, layar kunci, dan tombol headset (khusus HP).
+  if (!YoutubeSource.isWindows) await _initAudioService(controller);
+  // controller.init() dijalankan di AppBootstrap sambil intro tampil.
+  runApp(ArchiveMusicApp(controller: controller));
+}
+
+Future<void> _initAudioService(PlayerController controller) async {
   await AudioService.init(
     builder: () => ArchiveAudioHandler(controller),
     config: const AudioServiceConfig(
@@ -28,8 +43,6 @@ Future<void> main() async {
       androidStopForegroundOnPause: false,
     ),
   );
-  // controller.init() dijalankan di AppBootstrap sambil intro tampil.
-  runApp(ArchiveMusicApp(controller: controller));
 }
 
 class ArchiveMusicApp extends StatelessWidget {
