@@ -26,6 +26,8 @@ dependencies:
   just_audio_media_kit: ^2.1.0
   media_kit_libs_windows_audio: ^1.0.9
   audio_service_win: ^0.1.0
+  window_manager: ^0.5.2
+  tray_manager: ^0.5.3
 
 
 
@@ -36,3 +38,6 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    # Ikon tray versi PC (kecil, ikut terbawa di APK).
+    - assets/tray.ico

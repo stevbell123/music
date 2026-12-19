@@ -9,7 +9,9 @@ import 'screens/splash_screen.dart';
 import 'services/library_storage.dart';
 import 'services/metadata_service.dart';
 import 'services/desktop_keys.dart';
+import 'services/desktop_window.dart';
 import 'services/youtube_source.dart';
+import 'widgets/desktop_layout.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -37,6 +39,12 @@ Future<void> main() async {
       debugPrint('Sesi media Windows gagal: $e');
     }
     DesktopKeys(controller).attach();
+    // Judul jendela ikut lagu, ikon tray, jendela mini.
+    try {
+      await DesktopWindow.instance.init(controller);
+    } catch (e) {
+      debugPrint('Pengatur jendela gagal: $e');
+    }
   } else {
     await _initAudioService(controller);
   }
@@ -71,9 +79,24 @@ class ArchiveMusicApp extends StatelessWidget {
         title: 'ArchiveMusic',
         debugShowCheckedModeBanner: false,
         theme: AppTheme.dark(colors),
+        builder: YoutubeSource.isWindows ? _desktopBuilder : null,
         home: home,
       ),
       child: AppBootstrap(controller: controller),
+    );
+  }
+
+  /// PC: jendela mini menutupi aplikasi utama, yang tetap hidup di
+  /// belakangnya (Offstage) supaya tab & pencarian tidak hilang.
+  Widget _desktopBuilder(BuildContext context, Widget? child) {
+    final app = child ?? const SizedBox.shrink();
+    return ValueListenableBuilder<bool>(
+      valueListenable: DesktopWindow.instance.mini,
+      // Struktur tetap sama di kedua mode, jadi aplikasi tidak dibangun ulang.
+      builder: (context, mini, _) => Stack(fit: StackFit.expand, children: [
+        Offstage(offstage: mini, child: app),
+        if (mini) Positioned.fill(child: DesktopMiniPlayer(controller: controller)),
+      ]),
     );
   }
 }

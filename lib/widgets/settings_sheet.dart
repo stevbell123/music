@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/theme/app_theme.dart';
 import '../player/player_controller.dart';
+import '../services/desktop_window.dart';
 import '../services/offline_store.dart';
 import '../services/update_service.dart';
 import '../services/youtube_source.dart';
@@ -138,6 +139,18 @@ class _SettingsSheetState extends State<SettingsSheet> {
                 value: _c.radioEnabled,
                 onChanged: _c.setRadio,
               ),
+              if (_pc && DesktopWindow.instance.trayReady)
+                ValueListenableBuilder<bool>(
+                  valueListenable: DesktopWindow.instance.closeToTray,
+                  builder: (context, value, _) => _switch(
+                    Icons.move_to_inbox_rounded,
+                    'Tutup ke tray',
+                    'Tombol tutup menyembunyikan jendela; musik tetap jalan. '
+                        'Keluar lewat ikon di pojok kanan bawah.',
+                    value,
+                    DesktopWindow.instance.setCloseToTray,
+                  ),
+                ),
               if (!_pc)
                 _tile(
                   Icons.equalizer_rounded,

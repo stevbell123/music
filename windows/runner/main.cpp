@@ -13,6 +13,19 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     CreateAndAttachConsole();
   }
 
+  // Satu aplikasi saja: kalau sudah jalan (mungkin tersembunyi di tray),
+  // munculkan jendela yang lama lalu keluar, supaya tidak ada dua pemutar.
+  HANDLE single_instance =
+      ::CreateMutexW(nullptr, TRUE, L"Local\\ArchiveMusic.SingleInstance");
+  if (single_instance != nullptr &&
+      ::GetLastError() == ERROR_ALREADY_EXISTS) {
+    ::AllowSetForegroundWindow(ASFW_ANY);
+    ::PostMessageW(HWND_BROADCAST,
+                   ::RegisterWindowMessageW(L"ArchiveMusic.ShowWindow"), 0, 0);
+    ::CloseHandle(single_instance);
+    return EXIT_SUCCESS;
+  }
+
   // Initialize COM, so that it is available for use in the library and/or
   // plugins.
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);

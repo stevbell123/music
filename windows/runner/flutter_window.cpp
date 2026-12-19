@@ -51,6 +51,15 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  // Dikirim main.cpp saat ArchiveMusic dibuka lagi padahal sudah jalan.
+  static const UINT show_window_message =
+      ::RegisterWindowMessageW(L"ArchiveMusic.ShowWindow");
+  if (show_window_message != 0 && message == show_window_message) {
+    ::ShowWindow(hwnd, ::IsIconic(hwnd) ? SW_RESTORE : SW_SHOW);
+    ::SetForegroundWindow(hwnd);
+    return 0;
+  }
+
   // Give Flutter, including plugins, an opportunity to handle window messages.
   if (flutter_controller_) {
     std::optional<LRESULT> result =

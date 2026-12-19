@@ -5,7 +5,9 @@ import '../core/theme/app_theme.dart';
 import '../models/song.dart';
 import '../player/player_controller.dart';
 import '../services/update_service.dart';
+import '../services/youtube_source.dart';
 import '../widgets/ambient_background.dart';
+import '../widgets/desktop_layout.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/settings_sheet.dart';
 import '../widgets/update_dialog.dart';
@@ -27,6 +29,8 @@ class _MainShellState extends State<MainShell> {
   int _currentIndex = 0;
   final UpdateService _updates = UpdateService();
   final GlobalKey<SearchScreenState> _searchKey = GlobalKey<SearchScreenState>();
+  // Menjaga isi tab saat pindah antara tata letak HP dan layar lebar.
+  final GlobalKey _tabsKey = GlobalKey();
 
   PlayerController get _c => widget.controller;
 
@@ -97,27 +101,62 @@ class _MainShellState extends State<MainShell> {
 
   @override
   Widget build(BuildContext context) {
+    // IndexedStack menjaga state tiap tab (hasil pencarian, scroll, dll).
+    final tabs = IndexedStack(
+      key: _tabsKey,
+      index: _currentIndex,
+      children: [
+        HomeScreen(
+          controller: _c,
+          onPlaySong: _playSong,
+          onPlayAll: _playAll,
+          onBrowse: _browse,
+          onOpenSettings: _openSettings,
+        ),
+        SearchScreen(key: _searchKey, controller: _c, onPlaySong: _playSong),
+        LibraryScreen(controller: _c, onError: _showError),
+      ],
+    );
+    final wide = YoutubeSource.isWindows &&
+        MediaQuery.sizeOf(context).width >= desktopWideBreakpoint;
+    return wide ? _buildWide(tabs) : _buildNarrow(tabs);
+  }
+
+  /// PC layar lebar: menu kiri, isi di tengah, baris pemutar di bawah.
+  Widget _buildWide(Widget tabs) {
+    return Scaffold(
+      body: AmbientBackground(
+        colors: _c.themeColors,
+        reach: 0.55,
+        child: Column(
+          children: [
+            Expanded(
+              child: Row(
+                children: [
+                  DesktopSidebar(
+                    index: _currentIndex,
+                    onSelect: (i) => setState(() => _currentIndex = i),
+                    onSettings: _openSettings,
+                  ),
+                  Expanded(child: tabs),
+                ],
+              ),
+            ),
+            DesktopPlayerBar(controller: _c, onOpenFull: _openFullPlayer),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildNarrow(Widget tabs) {
     return Scaffold(
       body: AmbientBackground(
         colors: _c.themeColors,
         reach: 0.55,
         child: Stack(
         children: [
-          // IndexedStack menjaga state tiap tab (hasil pencarian, scroll, dll).
-          IndexedStack(
-            index: _currentIndex,
-            children: [
-              HomeScreen(
-                controller: _c,
-                onPlaySong: _playSong,
-                onPlayAll: _playAll,
-                onBrowse: _browse,
-                onOpenSettings: _openSettings,
-              ),
-              SearchScreen(key: _searchKey, controller: _c, onPlaySong: _playSong),
-              LibraryScreen(controller: _c, onError: _showError),
-            ],
-          ),
+          tabs,
           Positioned(
             left: 0,
             right: 0,
