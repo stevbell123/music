@@ -64,11 +64,15 @@ public class MainActivity extends AudioServiceActivity {
 
     private static synchronized void rememberShortcut(@Nullable Intent intent) {
         final Uri data = intent == null ? null : intent.getData();
-        if (data == null || !"archivemusic".equals(data.getScheme())
-                || !"shortcut".equals(data.getHost())) {
+        if (data == null || !"archivemusic".equals(data.getScheme())) return;
+        if ("shortcut".equals(data.getHost())) {
+            pendingShortcut = data.getLastPathSegment();
+        } else if ("pair".equals(data.getHost())) {
+            // Tombol "Buka di ArchiveMusic" di halaman QR dari PC.
+            pendingShortcut = "pair:" + data;
+        } else {
             return;
         }
-        pendingShortcut = data.getLastPathSegment();
         // Jangan dijalankan lagi saat Activity dibuat ulang (mis. layar diputar).
         intent.setData(null);
     }

@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:just_audio_media_kit/just_audio_media_kit.dart';
 import 'package:palette_generator/palette_generator.dart';
 
 import '../core/theme/app_theme.dart';
@@ -17,9 +18,11 @@ import '../services/backup.dart';
 import '../services/json_file.dart';
 import '../services/library_storage.dart';
 import '../services/listening_stats.dart';
+import '../services/local_files.dart';
 import '../services/metadata_service.dart';
 import '../services/mood.dart';
 import '../services/offline_store.dart';
+import '../services/pc_link_manager.dart';
 import '../services/recommendation_service.dart';
 import '../services/song_text.dart';
 import '../services/year_stats.dart';
@@ -27,6 +30,7 @@ import '../services/youtube_source.dart';
 import '../widgets/cover_image.dart';
 import 'cache_writer.dart';
 import 'chunked_audio_source.dart';
+import 'desktop_audio_filter.dart';
 import 'sleep_timer.dart';
 
 /// Satu sumber kebenaran untuk pemutar, antrean, koleksi (favorit &
@@ -64,6 +68,9 @@ class PlayerController extends ChangeNotifier {
 
   /// Selesai saat init (dipakai pintasan ikon yang datang lebih awal).
   final Completer<void> _ready = Completer();
+
+  /// Selesai saat koleksi (favorit, playlist, riwayat) sudah dimuat.
+  Future<void> get ready => _ready.future;
 
   /// Ratakan volume: lagu yang lebih keras dari patokan YouTube dikecilkan.
   bool _normalize = true;
@@ -294,6 +301,7 @@ class PlayerController extends ChangeNotifier {
     player.androidAudioSessionIdStream.listen((_) {
       if (_equalizer.enabled) _applyEqualizer();
     });
+    if (YoutubeSource.isWindows && _equalizer.enabled) unawaited(_applyEqualizer());
     player.playingStream.listen((playing) {
       _syncWidget();
       if (!playing) _saveSession();
@@ -340,7 +348,11 @@ class PlayerController extends ChangeNotifier {
     }
     await _loadYears(JsonFile('${dirs.files}/tahunan.json'));
     await _restoreSession(JsonFile('${dirs.noBackup}/sesi.json'));
-    _lifecycle = AppLifecycleListener(onPause: _saveSession);
+    _lifecycle = AppLifecycleListener(
+      onPause: _saveSession,
+      // HP yang dipasangkan ke PC: sinkron diam-diam saat aplikasi dibuka lagi.
+      onResume: () => unawaited(PcLinkManager.instance.autoSync()),
+    );
     // Pekerjaan latar ditunda supaya aplikasi terasa cepat saat dibuka.
     _scheduleSmartSync(const Duration(seconds: 8));
     Timer(const Duration(seconds: 15), () => runAutoBackup().catchError((_) => null));
@@ -404,6 +416,10 @@ class PlayerController extends ChangeNotifier {
   /// Pintasan saat ikon aplikasi ditahan: resume, favorites, offline.
   Future<void> runShortcut(String action) async {
     await _ready.future;
+    // Tautan "Hubungkan ke PC" dari halaman QR.
+    if (action.startsWith('pair:')) {
+      return PcLinkManager.instance.pairFromLink(action.substring('pair:'.length));
+    }
     try {
       switch (action) {
         case 'resume':
@@ -452,12 +468,23 @@ class PlayerController extends ChangeNotifier {
         playing: playing, art: song == null ? null : artUriFor(song)?.toString());
   }
 
-  Future<bool> _applyEqualizer() => _source.applyEqualizer(
-        session: player.androidAudioSessionId,
-        enabled: _equalizer.enabled,
-        gains: _equalizer.gains.map((db) => (db * 100).round()).toList(),
-        bass: (_equalizer.bass * 1000).round(),
-      );
+  Future<bool> _applyEqualizer() async {
+    // PC: filter `equalizer` libmpv (lihat desktop_audio_filter.dart).
+    if (YoutubeSource.isWindows) {
+      try {
+        await JustAudioMediaKit.setAudioFilter(buildDesktopAudioFilter(_equalizer));
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+    return _source.applyEqualizer(
+      session: player.androidAudioSessionId,
+      enabled: _equalizer.enabled,
+      gains: _equalizer.gains.map((db) => (db * 100).round()).toList(),
+      bass: (_equalizer.bass * 1000).round(),
+    );
+  }
 
   /// False kalau HP tidak mendukung equalizer.
   Future<bool> setEqualizer(EqualizerSettings settings) async {
@@ -655,7 +682,14 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> _loadRadio() async {
     final id = _contextId;
-    final seed = _context.last.videoId ?? _currentSong?.videoId;
+    // Benih radio = lagu YouTube terakhir (file lokal tidak punya mix).
+    String? seed;
+    for (final s in [..._context.reversed, if (_currentSong != null) _currentSong!]) {
+      if (s.videoId != null && !s.isLocal) {
+        seed = s.videoId;
+        break;
+      }
+    }
     if (seed == null) return;
     try {
       final songs = await _source.mix(seed).timeout(_resolveTimeout);
@@ -713,6 +747,14 @@ class PlayerController extends ChangeNotifier {
   }
 
   /// Putar daftar lagu berurutan (playlist, favorit, mood).
+  /// File/folder yang diseret ke jendela PC: diputar sebagai antrean baru.
+  /// Jumlah lagu yang ditemukan (0 = tidak ada file audio).
+  Future<int> playFiles(List<String> paths) async {
+    final songs = await collectLocalSongs(paths);
+    if (songs.isNotEmpty) await playList(songs);
+    return songs.length;
+  }
+
   Future<void> playList(List<Song> songs, {int start = 0, bool shuffle = false}) async {
     if (songs.isEmpty) return;
     final list = List<Song>.from(songs);
@@ -856,7 +898,8 @@ class PlayerController extends ChangeNotifier {
         await player.pause();
         throw SourceException('"${song.title}" gagal dimuat. Coba lagi atau pilih lagu lain.');
       }
-      if (startAt == Duration.zero) await _recordPlay(played);
+      // File lokal tidak dicatat: riwayat dipakai rekomendasi & sinkron ke HP.
+      if (startAt == Duration.zero && !played.isLocal) await _recordPlay(played);
       _saveSession();
       _fillQueue();
     } on SourceException {
@@ -884,6 +927,16 @@ class PlayerController extends ChangeNotifier {
 
   /// Mulai lagu dari file di HP atau streaming. Null kalau semua gagal.
   Future<Song?> _start(Song target, int token, Duration startAt) async {
+    if (target.isLocal) {
+      final path = target.localPath!;
+      if (!await File(path).exists()) {
+        throw SourceException('File "${target.title}" tidak ditemukan (dipindah atau dihapus?)');
+      }
+      final ext = path.contains('.') ? path.split('.').last.toUpperCase() : 'audio';
+      return await _startSource(AudioSource.file(path), target, '$ext · file lokal', token, startAt)
+          ? target
+          : null;
+    }
     final quality = await effectiveQuality();
     final saved = offline.entryFor(target);
     // Cache kualitas rendah tidak dipakai kalau sekarang bisa Tinggi.
@@ -1032,7 +1085,7 @@ class PlayerController extends ChangeNotifier {
   Future<void> _prefetchNext() async {
     if (upNext.isEmpty) return;
     final next = upNext.first;
-    if (next.videoId == null || _prefetched.containsKey(next.key)) return;
+    if (next.videoId == null || next.isLocal || _prefetched.containsKey(next.key)) return;
     if (offline.entryFor(next) != null) return;
     try {
       final quality = await effectiveQuality();
@@ -1194,6 +1247,9 @@ class PlayerController extends ChangeNotifier {
       );
 
   String exportBackup() => _library.encode();
+
+  /// Untuk sinkron HP <-> PC: tanpa lagu dari file lokal PC.
+  String exportForSync() => _library.withoutLocalSongs().encode();
 
   /// Gabungkan isi file cadangan. Melempar [FormatException] kalau filenya
   /// tidak valid.

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
 import 'package:just_audio_media_kit/just_audio_media_kit.dart';
@@ -8,6 +10,7 @@ import 'player/player_controller.dart';
 import 'screens/splash_screen.dart';
 import 'services/library_storage.dart';
 import 'services/metadata_service.dart';
+import 'services/pc_link_manager.dart';
 import 'services/desktop_keys.dart';
 import 'services/desktop_window.dart';
 import 'services/youtube_source.dart';
@@ -48,6 +51,8 @@ Future<void> main() async {
   } else {
     await _initAudioService(controller);
   }
+  // HP <-> PC lewat Wi-Fi (menunggu koleksi selesai dimuat).
+  unawaited(PcLinkManager.instance.init(controller));
   // controller.init() dijalankan di AppBootstrap sambil intro tampil.
   runApp(ArchiveMusicApp(controller: controller));
 }
@@ -86,16 +91,19 @@ class ArchiveMusicApp extends StatelessWidget {
     );
   }
 
-  /// PC: jendela mini menutupi aplikasi utama, yang tetap hidup di
+  /// PC: jendela ringkas (mini / lirik) menutupi aplikasi utama, yang tetap hidup di
   /// belakangnya (Offstage) supaya tab & pencarian tidak hilang.
   Widget _desktopBuilder(BuildContext context, Widget? child) {
     final app = child ?? const SizedBox.shrink();
-    return ValueListenableBuilder<bool>(
-      valueListenable: DesktopWindow.instance.mini,
-      // Struktur tetap sama di kedua mode, jadi aplikasi tidak dibangun ulang.
-      builder: (context, mini, _) => Stack(fit: StackFit.expand, children: [
-        Offstage(offstage: mini, child: app),
-        if (mini) Positioned.fill(child: DesktopMiniPlayer(controller: controller)),
+    return ValueListenableBuilder<CompactMode?>(
+      valueListenable: DesktopWindow.instance.compact,
+      // Struktur tetap sama di semua mode, jadi aplikasi tidak dibangun ulang.
+      builder: (context, mode, _) => Stack(fit: StackFit.expand, children: [
+        Offstage(offstage: mode != null, child: app),
+        if (mode == CompactMode.mini)
+          Positioned.fill(child: DesktopMiniPlayer(controller: controller)),
+        if (mode == CompactMode.lyrics)
+          Positioned.fill(child: DesktopLyricsBar(controller: controller)),
       ]),
     );
   }

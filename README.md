@@ -45,8 +45,10 @@ Unduh `ArchiveMusic-1.0.x-windows.zip` dari [Releases](../../releases), ekstrak,
 
 * Kode, tampilan, dan file cadangan sama dengan versi HP. Cadangan dari HP bisa dipulihkan di PC.
 * Sumber lagu memakai NewPipeExtractor yang sama, dijalankan sebagai mesin Java kecil (`desktop_engine/`). Mesin hanya hidup saat mencari atau mengambil link lagu (±70 MB), lalu mati sendiri setelah 3 menit tidak dipakai.
-* Belum ada di PC: equalizer, lewati hening, widget, pintasan ikon, dan notifikasi.
-* Update: aplikasi memberi tahu kalau ada versi baru. Tutup aplikasi, ekstrak ZIP baru, lalu timpa folder lama.
+* Khas PC: tampilan layar lebar, ikon tray (tutup = tetap jalan), jendela mini dan lirik desktop yang selalu di atas, judul jendela ikut lagu, tampil di panel media Windows (notch/dock, tombol media keyboard), pintasan Spasi / Ctrl+←→ / Shift+←→, equalizer, dan seret file/folder MP3 milikmu ke jendela.
+* **HP ↔ PC lewat Wi-Fi:** di PC buka Pengaturan → Hubungkan HP, pindai QR dengan kamera HP. Lagu disukai, playlist, dan riwayat jadi sama di keduanya (sinkron otomatis saat aplikasi HP dibuka), dan HP bisa jadi remote lagu di PC ("Remote PC", "Putar di PC"). Tanpa internet dan tanpa server luar.
+* Update otomatis: tombol "Update sekarang" mengunduh versi baru, menutup aplikasi sebentar, menimpa folder, lalu membukanya lagi. Data tetap aman di %APPDATA%.
+* Belum ada di PC: lewati hening, widget, dan pintasan ikon.
 
 ## 📶 Pemakaian kuota
 

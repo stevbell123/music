@@ -28,6 +28,21 @@ class Lyrics {
 
   bool get hasSynced => synced != null && synced!.isNotEmpty;
 
+  /// Baris yang sedang dinyanyikan di [pos] (-1 = sebelum baris pertama).
+  /// Sedikit lebih awal (200 ms) supaya terasa pas dengan suara.
+  static int indexAt(Duration pos, List<LyricLine> lines) {
+    final p = pos + const Duration(milliseconds: 200);
+    var i = -1;
+    for (var j = 0; j < lines.length; j++) {
+      if (lines[j].time <= p) {
+        i = j;
+      } else {
+        break;
+      }
+    }
+    return i;
+  }
+
   static const notFound = Lyrics('Maaf, lirik tidak ditemukan.');
 
   /// Format LRC: "[01:23.45] teks". Satu baris bisa punya beberapa waktu.

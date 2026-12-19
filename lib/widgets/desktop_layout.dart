@@ -4,6 +4,7 @@ import 'package:window_manager/window_manager.dart';
 
 import '../core/theme/app_theme.dart';
 import '../player/player_controller.dart';
+import '../services/metadata_service.dart';
 import '../services/desktop_window.dart';
 import 'cover_image.dart';
 import 'play_button_spinner.dart';
@@ -65,6 +66,11 @@ class DesktopSidebar extends StatelessWidget {
               onTap: () => onSelect(i),
             ),
           const Spacer(),
+          _SideItem(
+            icon: Icons.subtitles_outlined,
+            label: 'Lirik desktop',
+            onTap: () => DesktopWindow.instance.setCompact(CompactMode.lyrics),
+          ),
           _SideItem(
             icon: Icons.picture_in_picture_alt_rounded,
             label: 'Jendela mini',
@@ -257,6 +263,11 @@ class DesktopPlayerBar extends StatelessWidget {
                       ),
                     ),
                     IconButton(
+                      tooltip: 'Lirik desktop',
+                      icon: const Icon(Icons.subtitles_outlined, color: Colors.white70, size: 20),
+                      onPressed: () => DesktopWindow.instance.setCompact(CompactMode.lyrics),
+                    ),
+                    IconButton(
                       tooltip: 'Jendela mini',
                       icon: const Icon(Icons.picture_in_picture_alt_rounded,
                           color: Colors.white70, size: 20),
@@ -445,6 +456,8 @@ class DesktopMiniPlayer extends StatelessWidget {
                                             ? null
                                             : () => guarded(context, _c.skipNext)),
                                     const Spacer(),
+                                    _miniButton(Icons.subtitles_outlined, 'Lirik desktop',
+                                        () => DesktopWindow.instance.setCompact(CompactMode.lyrics)),
                                     _miniButton(
                                       _c.isCurrentFavorite
                                           ? Icons.favorite_rounded
@@ -509,6 +522,144 @@ class DesktopMiniPlayer extends StatelessWidget {
       constraints: const BoxConstraints.tightFor(width: 28, height: 28),
       iconSize: 20,
       icon: Icon(icon, color: onPressed == null ? Colors.white30 : (color ?? Colors.white)),
+      onPressed: onPressed,
+    );
+  }
+}
+
+/// Lirik desktop: bilah lebar yang selalu di atas, menampilkan baris lirik
+/// yang sedang dinyanyikan (besar) dan baris berikutnya (kecil).
+class DesktopLyricsBar extends StatefulWidget {
+  final PlayerController controller;
+  const DesktopLyricsBar({super.key, required this.controller});
+
+  @override
+  State<DesktopLyricsBar> createState() => _DesktopLyricsBarState();
+}
+
+class _DesktopLyricsBarState extends State<DesktopLyricsBar> {
+  String? _key;
+  Future<Lyrics>? _lyrics;
+
+  PlayerController get _c => widget.controller;
+
+  Future<Lyrics>? _lyricsFor(PlayerController c) {
+    final song = c.currentSong;
+    if (song == null) return null;
+    if (song.key != _key) {
+      _key = song.key;
+      _lyrics = c.metadata.lyrics(song.title, song.artist, durationSec: song.durationSec);
+    }
+    return _lyrics;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: ListenableBuilder(
+        listenable: _c,
+        builder: (context, _) {
+          final song = _c.currentSong;
+          final future = _lyricsFor(_c);
+          final bg = Color.alphaBlend(
+              _c.dominantColor.withValues(alpha: 0.35), const Color(0xFF0E0E0E));
+          return DragToMoveArea(
+            child: Container(
+              color: bg,
+              padding: const EdgeInsets.fromLTRB(20, 8, 8, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: song == null
+                        ? _lines(context, 'Belum ada lagu', 'Putar lagu untuk melihat lirik')
+                        : FutureBuilder<Lyrics>(
+                            future: future,
+                            builder: (context, snap) {
+                              final lyrics = snap.data;
+                              if (lyrics == null) {
+                                return _lines(context, song.title, 'Memuat lirik...');
+                              }
+                              if (!lyrics.hasSynced) {
+                                return _lines(context, song.title,
+                                    '${song.artist} · lirik bersinkron tidak tersedia');
+                              }
+                              return _synced(context, lyrics.synced!, song.title, song.artist);
+                            },
+                          ),
+                  ),
+                  const SizedBox(width: 8),
+                  Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      if (song != null) _PlayPauseButton(c: _c, size: 30),
+                      const SizedBox(height: 4),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _smallButton(Icons.open_in_full_rounded, 'Jendela biasa',
+                              () => DesktopWindow.instance.setCompact(null)),
+                          _smallButton(Icons.picture_in_picture_alt_rounded, 'Jendela mini',
+                              () => DesktopWindow.instance.setCompact(CompactMode.mini)),
+                          _smallButton(Icons.close_rounded, 'Sembunyikan',
+                              () => windowManager.close()),
+                        ],
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _synced(BuildContext context, List<LyricLine> lines, String title, String artist) {
+    return StreamBuilder<Duration>(
+      stream: _c.player.positionStream,
+      builder: (context, _) {
+        final i = Lyrics.indexAt(_c.shownPosition, lines);
+        // Sebelum baris pertama: tampilkan judul, baris pertama jadi "berikutnya".
+        String text(int k) => k >= 0 && k < lines.length ? lines[k].text : '';
+        final now = i < 0 ? '$title · $artist' : text(i);
+        return _lines(context, now.isEmpty ? '♪' : now, text(i + 1));
+      },
+    );
+  }
+
+  Widget _lines(BuildContext context, String main, String next) {
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        AnimatedSwitcher(
+          duration: const Duration(milliseconds: 220),
+          child: Text(main,
+              key: ValueKey(main),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                  color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold, height: 1.2)),
+        ),
+        const SizedBox(height: 4),
+        Text(next,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: Colors.white54, fontSize: 14)),
+      ],
+    );
+  }
+
+  Widget _smallButton(IconData icon, String tooltip, VoidCallback onPressed) {
+    return IconButton(
+      tooltip: tooltip,
+      visualDensity: VisualDensity.compact,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints.tightFor(width: 26, height: 26),
+      iconSize: 16,
+      icon: Icon(icon, color: Colors.white70),
       onPressed: onPressed,
     );
   }

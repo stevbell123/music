@@ -23,11 +23,14 @@ dependencies:
   url_launcher: ^6.3.1
   share_plus: ^10.1.4
   file_picker: ^8.3.7
-  just_audio_media_kit: ^2.1.0
+  # Salinan dengan kait filter audio mpv (lihat third_party/just_audio_media_kit/README.md).
+  just_audio_media_kit:
+    path: third_party/just_audio_media_kit
   media_kit_libs_windows_audio: ^1.0.9
   audio_service_win: ^0.1.0
   window_manager: ^0.5.2
   tray_manager: ^0.5.3
+  qr_flutter: ^4.1.0
 
 
 

@@ -78,6 +78,17 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Hubungkan ke PC: halaman dari QR di PC menautkan ke sini -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="archivemusic" android:host="pair" />
+            </intent-filter>
+            <!-- Tautan archivemusic:// ditangani MainActivity, bukan Navigator -->
+            <meta-data
+                android:name="flutter_deeplinking_enabled"
+                android:value="false" />
         </activity>
 
         <meta-data
