@@ -86,16 +86,19 @@ class ArchiveMusicApp extends StatelessWidget {
     );
   }
 
-  /// PC: jendela mini menutupi aplikasi utama, yang tetap hidup di
+  /// PC: jendela ringkas (mini / lirik) menutupi aplikasi utama, yang tetap hidup di
   /// belakangnya (Offstage) supaya tab & pencarian tidak hilang.
   Widget _desktopBuilder(BuildContext context, Widget? child) {
     final app = child ?? const SizedBox.shrink();
-    return ValueListenableBuilder<bool>(
-      valueListenable: DesktopWindow.instance.mini,
-      // Struktur tetap sama di kedua mode, jadi aplikasi tidak dibangun ulang.
-      builder: (context, mini, _) => Stack(fit: StackFit.expand, children: [
-        Offstage(offstage: mini, child: app),
-        if (mini) Positioned.fill(child: DesktopMiniPlayer(controller: controller)),
+    return ValueListenableBuilder<CompactMode?>(
+      valueListenable: DesktopWindow.instance.compact,
+      // Struktur tetap sama di semua mode, jadi aplikasi tidak dibangun ulang.
+      builder: (context, mode, _) => Stack(fit: StackFit.expand, children: [
+        Offstage(offstage: mode != null, child: app),
+        if (mode == CompactMode.mini)
+          Positioned.fill(child: DesktopMiniPlayer(controller: controller)),
+        if (mode == CompactMode.lyrics)
+          Positioned.fill(child: DesktopLyricsBar(controller: controller)),
       ]),
     );
   }

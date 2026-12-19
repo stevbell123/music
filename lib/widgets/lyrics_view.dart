@@ -26,19 +26,7 @@ class _LyricsViewState extends State<LyricsView> {
     super.dispose();
   }
 
-  int _indexAt(Duration pos, List<LyricLine> lines) {
-    // Sedikit lebih awal (200 ms) supaya terasa pas dengan suara.
-    final p = pos + const Duration(milliseconds: 200);
-    var i = -1;
-    for (var j = 0; j < lines.length; j++) {
-      if (lines[j].time <= p) {
-        i = j;
-      } else {
-        break;
-      }
-    }
-    return i;
-  }
+  int _indexAt(Duration pos, List<LyricLine> lines) => Lyrics.indexAt(pos, lines);
 
   void _follow(int index, double viewport) {
     if (index == _current || !_scroll.hasClients) return;
