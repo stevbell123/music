@@ -40,6 +40,16 @@ Aplikasi streaming musik Flutter mirip Spotify tanpa iklan. Tujuan: **proyek por
 - Cadangan (`backup.dart`): JSON, memulihkan = menggabungkan, tidak menghapus dan aman diulang.
 - Equalizer: `AudioEffects.java` ditempel ke `androidAudioSessionId`, hanya dibuat saat dinyalakan. Widget: `PlayerWidget.java`, tanpa timer.
 - Tebak Lagu (`quiz.dart`, `quiz_screen.dart`) memakai `AudioPlayer` sendiri, kualitas hemat, potongan 128 KB.
+- Branch `feat/playlist-pencarian-unduh-pintar`:
+  - Saran pencarian: bridge `suggest` (SuggestionExtractor NewPipe), jeda 250 ms; panel juga menampilkan riwayat yang cocok dan `searchLibrary` (koleksi sendiri).
+  - Playlist: tombol besar "Buat playlist" di Koleksi, tombol tambah ke playlist di pemutar, `PlaylistCover` (kolase 4 cover), urutan diseret (`movePlaylistSong`), ketuk judul = ganti nama.
+  - Playlist otomatis (`auto_playlists.dart`, minimal 4 lagu): bagian hari sekarang (dari `play_log_v1`), Baru ditemukan (pertama diputar ≤14 hari dan hitungan riwayat ≤ jumlah di log), Paling sering (50), Lama tak diputar (≥3x, >30 hari). Di-cache di controller per (panjang log, riwayat, slot jam, tanggal).
+  - Unduh pintar: `OfflineStore` menyimpan `smart`, `smartSkip`, `smartLimit` di `offline.json`. `pickSmartDownloads` = favorit lalu `topSongs(50)` sampai batas. Hanya lewat Wi-Fi (dicek juga per lagu di `_run`). Dihapus pengguna = masuk `smartSkip`; unduhan biasa menjadikan lagu milik pengguna. Sinkron ditunda 30 dtk setelah putar/favorit berubah.
+  - Ratakan volume: `SimpleDownloader` mengambil `loudnessDb` dari respons `/youtubei/v1/player` (NewPipe tidak meneruskannya), dikirim lewat `stream` dan disimpan di `OfflineEntry`. Gain = 10^(-dB/20) hanya untuk dB > 0 (seperti YouTube). `SleepTimer` memakai `baseVolume` dari controller.
+  - Lewati hening = `setSkipSilenceEnabled`. Ulangi A-B di controller (`markAB`, dihapus saat lagu ganti). Antrean: `moveInQueue`, `removeFromQueueAt`. Usap mini player memakai `previousTrack` (tanpa aturan 3 detik).
+  - Pintasan ikon: `res/xml/shortcuts.xml` → `archivemusic://shortcut/<resume|favorites|offline>`; `MainActivity` menyimpan `pendingShortcut`, dikirim lewat `control` "shortcut:x" kalau Flutter siap, atau diambil `takeShortcut` di akhir `init`.
+  - Ikuti artis (`artist_follow.dart`, `followed_artists_v1`): bridge `releases` (tab ALBUMS channel, cadangan tab VIDEOS), cek tiap 12 jam saat aplikasi dibuka, 2 sekaligus. Rilisan yang sudah ada saat mulai diikuti tidak ditandai baru; tanda "BARU" 14 hari. Ikut dicadangkan (`followed` di file cadangan, versi tetap 1).
+  - Cadangan otomatis tiap 7 hari: bridge `saveBackup` menulis ke Download/ArchiveMusic lewat MediaStore (Android 10+), menyimpan 3 file terbaru; Android 9 ke bawah ke folder aplikasi.
 - Rilis ditandatangani keystore debug PC pemilik lewat secrets (sejak v1.0.15). Jangan diganti: APK baru tidak akan bisa menimpa yang terpasang.
 
 ## Masalah di kode lama (sebelum langkah 1)

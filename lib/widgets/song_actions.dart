@@ -6,6 +6,7 @@ import '../models/song.dart';
 import '../player/player_controller.dart';
 import '../screens/artist_screen.dart';
 import 'cover_image.dart';
+import 'playlist_cover.dart';
 
 void _toast(BuildContext context, String text) {
   ScaffoldMessenger.of(context).showSnackBar(
@@ -151,13 +152,8 @@ Future<void> showAddToPlaylist(
                 },
               ),
               ...names.map((name) => ListTile(
-                    leading: Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                          color: Colors.white10, borderRadius: BorderRadius.circular(6)),
-                      child: const Icon(Icons.queue_music_rounded, color: Colors.white54),
-                    ),
+                    leading: PlaylistCover(
+                        songs: controller.playlist(name), size: 44, title: name),
                     title: Text(name, style: const TextStyle(color: Colors.white)),
                     subtitle: Text('${controller.playlist(name).length} lagu',
                         style: const TextStyle(color: Colors.white54, fontSize: 12)),

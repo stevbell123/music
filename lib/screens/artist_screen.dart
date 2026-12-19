@@ -70,7 +70,9 @@ class _ArtistScreenState extends State<ArtistScreen> {
                 child: CoverImage(
                     url: artist.artUrl, fallbackTitle: artist.name, size: 150, radius: 75),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
+              Center(child: _FollowButton(controller: _c, artist: artist)),
+              const SizedBox(height: 8),
               _PlayHeader(controller: _c, title: artist.name, subtitle: 'Artis', songs: songs),
               for (final (i, song) in songs.take(10).indexed)
                 SongTile(
@@ -274,6 +276,45 @@ class _PlayHeader extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Ikuti artis: rilisan barunya muncul di Beranda.
+class _FollowButton extends StatelessWidget {
+  final PlayerController controller;
+  final Artist artist;
+  const _FollowButton({required this.controller, required this.artist});
+
+  @override
+  Widget build(BuildContext context) {
+    final follows = controller.follows;
+    return ListenableBuilder(
+      listenable: follows,
+      builder: (context, _) {
+        final following = follows.isFollowing(artist.name);
+        return OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(
+            foregroundColor: following ? Colors.black : Colors.white,
+            backgroundColor: following ? context.accent : Colors.transparent,
+            side: BorderSide(color: following ? context.accent : Colors.white54),
+            shape: const StadiumBorder(),
+          ),
+          icon: Icon(following ? Icons.check_rounded : Icons.person_add_alt_1_rounded, size: 18),
+          label: Text(following ? 'Diikuti' : 'Ikuti'),
+          onPressed: () {
+            final messenger = ScaffoldMessenger.of(context);
+            if (following) {
+              follows.unfollow(artist.name);
+            } else {
+              follows.follow(artist.name, url: artist.url, artUrl: artist.artUrl);
+              messenger.showSnackBar(const SnackBar(
+                  content: Text('Rilisan baru artis ini akan muncul di Beranda'),
+                  duration: Duration(seconds: 3)));
+            }
+          },
+        );
+      },
     );
   }
 }

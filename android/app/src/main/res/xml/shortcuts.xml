@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tahan ikon aplikasi untuk memilih pintasan ini. Ditangani MainActivity. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_resume"
+        android:shortcutId="resume"
+        android:shortcutShortLabel="@string/shortcut_resume"
+        android:shortcutLongLabel="@string/shortcut_resume_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="archivemusic://shortcut/resume"
+            android:targetClass="com.example.lagu.MainActivity"
+            android:targetPackage="com.example.lagu" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_favorites"
+        android:shortcutId="favorites"
+        android:shortcutShortLabel="@string/shortcut_favorites"
+        android:shortcutLongLabel="@string/shortcut_favorites_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="archivemusic://shortcut/favorites"
+            android:targetClass="com.example.lagu.MainActivity"
+            android:targetPackage="com.example.lagu" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_offline"
+        android:shortcutId="offline"
+        android:shortcutShortLabel="@string/shortcut_offline"
+        android:shortcutLongLabel="@string/shortcut_offline_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="archivemusic://shortcut/offline"
+            android:targetClass="com.example.lagu.MainActivity"
+            android:targetPackage="com.example.lagu" />
+    </shortcut>
+</shortcuts>

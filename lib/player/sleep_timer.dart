@@ -6,18 +6,27 @@ import 'package:just_audio/just_audio.dart';
 /// Sleep timer dengan fade out: volume turun pelan-pelan di
 /// [fadeDuration] terakhir, lalu musik dijeda dan volume dikembalikan.
 class SleepTimer extends ChangeNotifier {
-  SleepTimer(this._player);
+  /// [baseVolume]: volume normal lagu sekarang (bisa berbeda per lagu kalau
+  /// volume diratakan). Fade out dihitung dari angka ini.
+  SleepTimer(this._player, {double Function()? baseVolume})
+      : _baseVolume = baseVolume ?? (() => 1.0);
 
   final AudioPlayer _player;
+  final double Function() _baseVolume;
   static const fadeDuration = Duration(seconds: 30);
 
   Timer? _ticker;
   DateTime? _endsAt;
   bool _endOfTrack = false;
-  double _baseVolume = 1.0;
 
   bool get isActive => _ticker != null;
   bool get isEndOfTrack => _endOfTrack;
+
+  /// Sedang mengecilkan volume (jangan diubah dari luar).
+  bool get isFading {
+    final r = remaining;
+    return r != null && r < fadeDuration;
+  }
 
   /// Sisa waktu (null kalau mati).
   Duration? get remaining {
@@ -52,7 +61,7 @@ class SleepTimer extends ChangeNotifier {
     _ticker = null;
     _endsAt = null;
     _endOfTrack = false;
-    _player.setVolume(_baseVolume);
+    _player.setVolume(_baseVolume());
     notifyListeners();
   }
 
@@ -67,8 +76,7 @@ class SleepTimer extends ChangeNotifier {
 
   void _begin() {
     _ticker?.cancel();
-    _baseVolume = _player.volume > 0 ? _player.volume : 1.0;
-    _player.setVolume(_baseVolume);
+    _player.setVolume(_baseVolume());
     _ticker = Timer.periodic(const Duration(milliseconds: 500), (_) => _tick());
   }
 
@@ -81,7 +89,7 @@ class SleepTimer extends ChangeNotifier {
     }
     if (r < fadeDuration) {
       final factor = r.inMilliseconds / fadeDuration.inMilliseconds;
-      _player.setVolume(_baseVolume * factor);
+      _player.setVolume(_baseVolume() * factor);
     }
     notifyListeners();
   }
@@ -91,7 +99,7 @@ class SleepTimer extends ChangeNotifier {
     _ticker = null;
     _endsAt = null;
     _endOfTrack = false;
-    _player.pause().then((_) => _player.setVolume(_baseVolume));
+    _player.pause().then((_) => _player.setVolume(_baseVolume()));
     notifyListeners();
   }
 

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../core/theme/app_theme.dart';
@@ -24,7 +26,15 @@ class SearchScreen extends StatefulWidget {
 
 class SearchScreenState extends State<SearchScreen> {
   final TextEditingController _text = TextEditingController();
+  final FocusNode _focus = FocusNode();
   _Kind _kind = _Kind.songs;
+
+  /// Saran saat mengetik (seperti kolom cari YouTube).
+  List<String> _suggestions = [];
+  String _suggestFor = '';
+  String _lastQuery = '';
+  Timer? _debounce;
+  int _suggestId = 0;
 
   /// Song, Album, atau Artist, sesuai [_kind].
   List<Object> _results = [];
@@ -40,12 +50,58 @@ class SearchScreenState extends State<SearchScreen> {
     widget.controller.storage.loadSearchHistory().then((h) {
       if (mounted) setState(() => _history = h);
     });
+    _text.addListener(_onTyping);
+    _focus.addListener(() => setState(() {}));
   }
 
   @override
   void dispose() {
+    _debounce?.cancel();
     _text.dispose();
+    _focus.dispose();
     super.dispose();
+  }
+
+  String get _typed => _text.text.trim();
+
+  /// Panel saran tampil saat kolom aktif dan isinya belum dicari.
+  bool get _showSuggestions =>
+      _focus.hasFocus && _typed.isNotEmpty && _typed != _lastQuery;
+
+  void _onTyping() {
+    final query = _typed;
+    if (query == _suggestFor) {
+      // Kembali ke kata yang sarannya sudah ada: batalkan permintaan lain.
+      _debounce?.cancel();
+      _suggestId++;
+      setState(() {});
+      return;
+    }
+    _debounce?.cancel();
+    if (query.isEmpty) {
+      setState(() {
+        _suggestions = [];
+        _suggestFor = '';
+      });
+      return;
+    }
+    setState(() {});
+    // Tunggu jeda mengetik supaya tidak meminta saran untuk tiap huruf.
+    _debounce = Timer(const Duration(milliseconds: 250), () async {
+      final id = ++_suggestId;
+      final list = await widget.controller.source.suggest(query);
+      if (!mounted || id != _suggestId) return;
+      setState(() {
+        _suggestions = list.take(8).toList();
+        _suggestFor = query;
+      });
+    });
+  }
+
+  void _useSuggestion(String text, {bool search = true}) {
+    _text.text = text;
+    _text.selection = TextSelection.collapsed(offset: text.length);
+    if (search) _search();
   }
 
   /// Dipanggil dari luar (mis. kartu kategori di Beranda).
@@ -56,6 +112,7 @@ class SearchScreenState extends State<SearchScreen> {
 
   void _clear() {
     _text.clear();
+    _lastQuery = '';
     setState(() {
       _results = [];
       _hasSearched = false;
@@ -74,6 +131,8 @@ class SearchScreenState extends State<SearchScreen> {
     final query = _text.text.trim();
     if (query.isEmpty) return;
     FocusScope.of(context).unfocus();
+    _debounce?.cancel();
+    _lastQuery = query;
     final id = ++_requestId;
     setState(() {
       _searching = true;
@@ -113,6 +172,7 @@ class SearchScreenState extends State<SearchScreen> {
             padding: const EdgeInsets.all(16),
             child: TextField(
               controller: _text,
+              focusNode: _focus,
               style: const TextStyle(color: Colors.black, fontWeight: FontWeight.w500),
               textInputAction: TextInputAction.search,
               cursorColor: Colors.black,
@@ -140,8 +200,8 @@ class SearchScreenState extends State<SearchScreen> {
               onSubmitted: (_) => _search(),
             ),
           ),
-          if (_hasSearched) _buildKinds(),
-          Expanded(child: _buildBody()),
+          if (_hasSearched && !_showSuggestions) _buildKinds(),
+          Expanded(child: _showSuggestions ? _buildSuggestions() : _buildBody()),
         ],
       ),
     );
@@ -204,6 +264,81 @@ class SearchScreenState extends State<SearchScreen> {
       Song song => SongTile(song: song, controller: c, onTap: () => widget.onPlaySong(song)),
       _ => const SizedBox.shrink(),
     };
+  }
+
+  /// Riwayat yang cocok, lagu di koleksimu, lalu saran dari YouTube.
+  Widget _buildSuggestions() {
+    final query = _typed;
+    final lower = query.toLowerCase();
+    final past = _history
+        .where((h) => h.toLowerCase().contains(lower) && h.toLowerCase() != lower)
+        .take(3)
+        .toList();
+    final mine = widget.controller.searchLibrary(query);
+    final online = _suggestions
+        .where((s) => !past.any((p) => p.toLowerCase() == s.toLowerCase()))
+        .toList();
+    final waiting = _suggestFor != query;
+
+    Widget row(IconData icon, String text) => ListTile(
+          dense: true,
+          leading: Icon(icon, color: Colors.white54, size: 20),
+          title: _highlight(text, lower),
+          trailing: IconButton(
+            tooltip: 'Pakai kata ini',
+            icon: const Icon(Icons.north_west_rounded, color: Colors.white38, size: 18),
+            onPressed: () => _useSuggestion('$text ', search: false),
+          ),
+          onTap: () => _useSuggestion(text),
+        );
+
+    return ListView(
+      padding: const EdgeInsets.only(bottom: 100),
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      children: [
+        for (final p in past) row(Icons.history_rounded, p),
+        if (mine.isNotEmpty) ...[
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: Text('Di koleksimu',
+                style: TextStyle(color: Colors.white70, fontWeight: FontWeight.w600)),
+          ),
+          for (final song in mine)
+            SongTile(
+                song: song, controller: widget.controller, onTap: () => widget.onPlaySong(song)),
+          const SizedBox(height: 4),
+        ],
+        row(Icons.search_rounded, query),
+        for (final s in online)
+          if (s.toLowerCase() != lower) row(Icons.search_rounded, s),
+        if (waiting && online.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(16),
+            child: Center(
+              child: SizedBox(
+                  width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// Tebalkan bagian yang belum diketik, seperti saran di YouTube.
+  Widget _highlight(String text, String typed) {
+    final start = text.toLowerCase().indexOf(typed);
+    const normal = TextStyle(color: Colors.white70, fontSize: 15);
+    const bold = TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold);
+    if (typed.isEmpty || start != 0) {
+      return Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: bold);
+    }
+    return Text.rich(
+      TextSpan(children: [
+        TextSpan(text: text.substring(0, typed.length), style: normal),
+        TextSpan(text: text.substring(typed.length), style: bold),
+      ]),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
   }
 
   Widget _buildBody() {

@@ -15,12 +15,16 @@ class SongTile extends StatelessWidget {
   /// Kalau diisi, menu ⋮ punya opsi "Hapus dari playlist".
   final String? playlistName;
 
+  /// Pegangan untuk menyeret (mengatur urutan playlist).
+  final Widget? dragHandle;
+
   const SongTile({
     super.key,
     required this.song,
     required this.controller,
     required this.onTap,
     this.playlistName,
+    this.dragHandle,
   });
 
   @override
@@ -107,6 +111,7 @@ class SongTile extends StatelessWidget {
                 onPressed: () => showSongActions(context, controller, song,
                     playlistName: playlistName),
               ),
+              if (dragHandle != null) dragHandle!,
             ],
           ),
           onTap: loading ? null : onTap,

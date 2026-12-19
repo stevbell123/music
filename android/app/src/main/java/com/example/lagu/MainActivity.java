@@ -1,6 +1,11 @@
 package com.example.lagu;
 
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Bundle;
+
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 import com.ryanheise.audioservice.AudioServiceActivity;
 
@@ -26,6 +31,75 @@ public class MainActivity extends AudioServiceActivity {
      */
     private static YoutubeBridge bridge;
 
+    /**
+     * Pintasan ikon (res/xml/shortcuts.xml) yang belum dijalankan Flutter:
+     * resume, favorites, atau offline. Diambil lewat "takeShortcut" saat
+     * aplikasi baru dibuka, atau dikirim langsung kalau Flutter sudah jalan.
+     */
+    @Nullable
+    private static String pendingShortcut;
+    @Nullable
+    private MethodChannel channel;
+
+    static synchronized String takeShortcut() {
+        final String action = pendingShortcut;
+        pendingShortcut = null;
+        return action;
+    }
+
+    @Override
+    protected void onCreate(@Nullable Bundle savedInstanceState) {
+        // Sebelum super.onCreate: configureFlutterEngine dipanggil di dalamnya.
+        rememberShortcut(getIntent());
+        super.onCreate(savedInstanceState);
+    }
+
+    @Override
+    protected void onNewIntent(@NonNull Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        rememberShortcut(intent);
+        deliverShortcut();
+    }
+
+    private static synchronized void rememberShortcut(@Nullable Intent intent) {
+        final Uri data = intent == null ? null : intent.getData();
+        if (data == null || !"archivemusic".equals(data.getScheme())
+                || !"shortcut".equals(data.getHost())) {
+            return;
+        }
+        pendingShortcut = data.getLastPathSegment();
+        // Jangan dijalankan lagi saat Activity dibuat ulang (mis. layar diputar).
+        intent.setData(null);
+    }
+
+    /** Kalau Flutter sudah siap, jalankan sekarang; kalau belum, tunggu diambil. */
+    private void deliverShortcut() {
+        final MethodChannel target = channel;
+        final String action;
+        synchronized (MainActivity.class) {
+            action = pendingShortcut;
+        }
+        if (target == null || action == null) return;
+        target.invokeMethod("control", "shortcut:" + action, new MethodChannel.Result() {
+            @Override
+            public void success(@Nullable Object result) {
+                synchronized (MainActivity.class) {
+                    if (action.equals(pendingShortcut)) pendingShortcut = null;
+                }
+            }
+
+            @Override
+            public void error(@NonNull String code, @Nullable String message, @Nullable Object details) {
+            }
+
+            @Override
+            public void notImplemented() {
+                // Flutter belum siap: nanti diambil lewat takeShortcut.
+            }
+        });
+    }
+
     @Override
     public void configureFlutterEngine(@NonNull FlutterEngine flutterEngine) {
         super.configureFlutterEngine(flutterEngine);
@@ -33,6 +107,7 @@ public class MainActivity extends AudioServiceActivity {
         final MethodChannel channel = new MethodChannel(
                 flutterEngine.getDartExecutor().getBinaryMessenger(), CHANNEL);
         channel.setMethodCallHandler(bridge);
+        this.channel = channel;
         PlayerWidget.channel = channel;
         flutterEngine.addEngineLifecycleListener(new FlutterEngine.EngineLifecycleListener() {
             @Override
@@ -45,5 +120,7 @@ public class MainActivity extends AudioServiceActivity {
                 if (PlayerWidget.channel == channel) PlayerWidget.channel = null;
             }
         });
+        // Engine yang masih hidup (aplikasi digeser lalu dibuka lewat pintasan).
+        deliverShortcut();
     }
 }

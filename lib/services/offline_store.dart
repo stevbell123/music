@@ -22,6 +22,7 @@ class OfflineEntry {
     required this.downloaded,
     required this.usedAt,
     this.artPath,
+    this.loudnessDb,
   });
 
   final Song song;
@@ -36,6 +37,9 @@ class OfflineEntry {
   /// False = cache lagu yang pernah diputar.
   final bool downloaded;
   final String? artPath;
+
+  /// Kenyaringan dari YouTube, untuk meratakan volume saat offline.
+  final double? loudnessDb;
   DateTime usedAt;
 
   Map<String, dynamic> toJson() => {
@@ -47,6 +51,7 @@ class OfflineEntry {
         'downloaded': downloaded,
         'usedAt': usedAt.millisecondsSinceEpoch,
         if (artPath != null) 'art': artPath,
+        if (loudnessDb != null) 'loud': loudnessDb,
       };
 
   factory OfflineEntry.fromJson(Map<String, dynamic> j) => OfflineEntry(
@@ -58,6 +63,7 @@ class OfflineEntry {
         downloaded: j['downloaded'] == true,
         usedAt: DateTime.fromMillisecondsSinceEpoch((j['usedAt'] as num?)?.toInt() ?? 0),
         artPath: j['art'] as String?,
+        loudnessDb: (j['loud'] as num?)?.toDouble(),
       );
 }
 
@@ -84,6 +90,12 @@ class OfflineStore extends ChangeNotifier {
   final Map<String, Song> _failed = {};
   int _cacheLimit = defaultCacheLimit;
 
+  /// Unduh pintar: lagu yang diunduh otomatis (kunci lagu), batas ukurannya
+  /// (0 = mati), dan lagu yang sengaja dihapus pengguna (tidak diunduh lagi).
+  final Set<String> _smart = {};
+  final Set<String> _smartSkip = {};
+  int _smartLimit = 0;
+
   JsonFile? _index;
   Directory? _downloadDir;
   Directory? _cacheDir;
@@ -107,6 +119,20 @@ class OfflineStore extends ChangeNotifier {
   int get cacheBytes => _sum(false);
   int get cacheLimit => _cacheLimit;
   int get pendingCount => _queue.length + (_active == null ? 0 : 1);
+
+  int get smartLimit => _smartLimit;
+  Set<String> get smartSkip => Set.unmodifiable(_smartSkip);
+  bool isSmart(Song song) => _smart.contains(song.key);
+  Iterable<OfflineEntry> get _smartEntries =>
+      _entries.values.where((e) => e.downloaded && _smart.contains(e.song.key));
+  int get smartCount => _smartEntries.length;
+  int get smartBytes => _smartEntries.fold(0, (sum, e) => sum + e.bytes);
+
+  /// Semua lagu yang bisa diputar tanpa internet: unduhan dan cache.
+  List<Song> get playable => _entries.values
+      .where((e) => File(e.path).existsSync())
+      .map((e) => e.song)
+      .toList();
   int get failedCount => _failed.length;
 
   /// Ada antrean unduhan lama yang menunggu (aplikasi dibuka tanpa Wi-Fi).
@@ -143,6 +169,9 @@ class OfflineStore extends ChangeNotifier {
     final data = await index.read();
     if (data != null) {
       _cacheLimit = (data['cacheLimit'] as num?)?.toInt() ?? defaultCacheLimit;
+      _smartLimit = (data['smartLimit'] as num?)?.toInt() ?? 0;
+      _smart.addAll((data['smart'] as List? ?? const []).cast<String>());
+      _smartSkip.addAll((data['smartSkip'] as List? ?? const []).cast<String>());
       for (final raw in data['entries'] as List? ?? const []) {
         final entry = OfflineEntry.fromJson(Map<String, dynamic>.from(raw as Map));
         _remember(entry);
@@ -205,6 +234,9 @@ class OfflineStore extends ChangeNotifier {
 
   Future<void> _save() async => _index?.write({
         'cacheLimit': _cacheLimit,
+        'smartLimit': _smartLimit,
+        'smart': _smart.toList(),
+        'smartSkip': _smartSkip.toList(),
         'entries': _entries.values.map((e) => e.toJson()).toList(),
         'pending': [
           if (_active != null) _active!.toJson(),
@@ -242,6 +274,7 @@ class OfflineStore extends ChangeNotifier {
         bytes: stream.contentLength,
         downloaded: false,
         usedAt: DateTime.now(),
+        loudnessDb: stream.loudnessDb,
       ));
       await _trim();
       await _save();
@@ -289,21 +322,57 @@ class OfflineStore extends ChangeNotifier {
   // ---------------------------------------------------------------- unduhan
 
   /// Masukkan ke antrean unduh. Mengembalikan jumlah lagu yang ditambahkan.
-  int download(Iterable<Song> songs) {
+  /// [smart]: dari Unduh pintar. Unduhan biasa menjadikan lagu itu unduhan
+  /// pengguna, jadi tidak ikut dihapus Unduh pintar.
+  int download(Iterable<Song> songs, {bool smart = false}) {
     if (!available) return 0;
     var added = 0;
+    var changed = false;
     for (final song in songs) {
+      if (!smart) {
+        changed |= _smart.remove(song.key) | _smartSkip.remove(song.key);
+      }
       if (isDownloaded(song) || isPending(song)) continue;
+      if (smart) _smart.add(song.key);
       _failed.remove(song.key);
       _queue.add(song);
       added++;
     }
-    if (added > 0) {
+    if (added > 0 || changed) {
       _save();
       notifyListeners();
     }
     unawaited(_run());
     return added;
+  }
+
+  /// [bytes] 0 = Unduh pintar dimatikan (unduhannya ikut dihapus).
+  Future<void> setSmartLimit(int bytes) async {
+    _smartLimit = bytes;
+    if (bytes == 0) {
+      await syncSmart(const [], allowDownload: false);
+    } else {
+      await _save();
+      notifyListeners();
+    }
+  }
+
+  /// Samakan unduhan pintar dengan [wanted]: yang tidak dipilih lagi
+  /// dihapus, yang belum ada diunduh (hanya kalau [allowDownload]).
+  Future<void> syncSmart(List<Song> wanted, {required bool allowDownload}) async {
+    if (!available) return;
+    final keys = {for (final s in wanted) s.key};
+    final stale = _smart.where((k) => !keys.contains(k)).toList();
+    for (final key in stale) {
+      _smart.remove(key);
+      _queue.removeWhere((s) => s.key == key);
+      _failed.remove(key);
+      final entry = _entries[key];
+      if (entry != null && entry.downloaded) await _delete(key);
+    }
+    if (allowDownload) download(wanted, smart: true);
+    await _save();
+    notifyListeners();
   }
 
   void retryFailed() {
@@ -323,6 +392,8 @@ class OfflineStore extends ChangeNotifier {
   /// Hapus unduhan, atau batalkan kalau belum selesai.
   Future<void> remove(Song song) async {
     if (_active == song) _cancelActive = true;
+    // Dihapus sendiri oleh pengguna: Unduh pintar tidak mengunduhnya lagi.
+    if (_smart.remove(song.key)) _smartSkip.add(song.key);
     _queue.remove(song);
     _failed.remove(song.key);
     await _delete(song.key);
@@ -335,6 +406,11 @@ class OfflineStore extends ChangeNotifier {
     _running = true;
     try {
       while (_queue.isNotEmpty) {
+        // Unduh pintar hanya lewat Wi-Fi; dicoba lagi saat sinkron berikutnya.
+        if (_smart.contains(_queue.first.key) && await _source.isMetered()) {
+          _queue.removeFirst();
+          continue;
+        }
         final song = _active = _queue.removeFirst();
         _progress = 0;
         _cancelActive = false;
@@ -369,6 +445,7 @@ class OfflineStore extends ChangeNotifier {
     final AudioQuality quality;
     final int bytes;
     final Song resolved;
+    final double? loudnessDb;
     if (cached != null) {
       // Sudah ada di cache: tinggal disalin, tanpa kuota.
       final extension = cached.path.contains('.webm') ? 'audio/webm' : 'audio/mp4';
@@ -376,6 +453,7 @@ class OfflineStore extends ChangeNotifier {
           .copy('${_downloadDir!.path}/${_fileName(song, extension)}');
       (info, quality, bytes, resolved) =
           (cached.info, cached.quality, cached.bytes, cached.song);
+      loudnessDb = cached.loudnessDb;
     } else {
       quality = await qualityFor();
       final stream =
@@ -415,6 +493,7 @@ class OfflineStore extends ChangeNotifier {
       info = stream.info;
       bytes = stream.contentLength;
       resolved = stream.song;
+      loudnessDb = stream.loudnessDb;
     }
 
     final art = await _downloadArt(resolved);
@@ -432,6 +511,7 @@ class OfflineStore extends ChangeNotifier {
       downloaded: true,
       usedAt: DateTime.now(),
       artPath: art,
+      loudnessDb: loudnessDb,
     ));
   }
 

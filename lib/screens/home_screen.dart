@@ -3,9 +3,13 @@ import 'package:flutter/material.dart';
 import '../core/theme/app_theme.dart';
 import '../models/song.dart';
 import '../player/player_controller.dart';
+import '../services/artist_follow.dart';
 import '../services/listening_stats.dart';
+import '../services/youtube_source.dart';
+import '../widgets/cover_image.dart';
 import '../widgets/home_widgets.dart';
 import '../widgets/mood_card.dart';
+import 'artist_screen.dart';
 import 'recap_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -45,6 +49,7 @@ class _HomeScreenState extends State<HomeScreen> {
     await Future.wait([
       _c.loadRecommendations(force: true),
       _c.loadMood(force: true),
+      _c.follows.refresh(force: true),
     ]);
   }
 
@@ -60,9 +65,10 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     return SafeArea(
       child: ListenableBuilder(
-        listenable: _c,
+        listenable: Listenable.merge([_c, _c.follows]),
         builder: (context, _) {
           final recent = _c.recentSongs(limit: 6);
+          final releases = _c.follows.feed();
           final top = _c.topSongs();
           final artists = _c.topArtists;
           final reco = _c.recommendations;
@@ -128,6 +134,15 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   SongCarousel(
                       songs: _capsule!.songs, controller: _c, onPlaySong: widget.onPlaySong),
+                ],
+
+                // Rilisan artis yang diikuti
+                if (releases.isNotEmpty) ...[
+                  const SectionHeader(
+                      title: 'Dari artis yang kamu ikuti',
+                      subtitle: 'Rilisan terbaru, yang baru ditandai'),
+                  _ReleaseCarousel(
+                      releases: releases, controller: _c, onPlaySong: widget.onPlaySong),
                 ],
 
                 // Rekomendasi
@@ -227,6 +242,77 @@ class _HomeScreenState extends State<HomeScreen> {
                 style: TextStyle(color: Colors.white54, fontSize: 13)),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Kartu rilisan: album dibuka, lagu langsung diputar.
+class _ReleaseCarousel extends StatelessWidget {
+  final List<Release> releases;
+  final PlayerController controller;
+  final ValueChanged<Song> onPlaySong;
+  const _ReleaseCarousel(
+      {required this.releases, required this.controller, required this.onPlaySong});
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    return SizedBox(
+      height: 200,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        itemCount: releases.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 14),
+        itemBuilder: (context, i) {
+          final r = releases[i];
+          return GestureDetector(
+            onTap: () => switch (r.item) {
+              Album album => openAlbum(context, controller, album),
+              Song song => onPlaySong(song),
+              _ => null,
+            },
+            child: SizedBox(
+              width: 140,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Stack(
+                    children: [
+                      CoverImage(url: r.artUrl, fallbackTitle: r.title, size: 140, radius: 8),
+                      if (r.isNew(now))
+                        Positioned(
+                          left: 6,
+                          top: 6,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                                color: context.accent, borderRadius: BorderRadius.circular(10)),
+                            child: const Text('BARU',
+                                style: TextStyle(
+                                    color: Colors.black,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.bold)),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(r.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          color: Colors.white, fontWeight: FontWeight.w600, fontSize: 13)),
+                  Text(r.item is Album ? '${r.artist} · album/single' : r.artist,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white54, fontSize: 12)),
+                ],
+              ),
+            ),
+          );
+        },
       ),
     );
   }

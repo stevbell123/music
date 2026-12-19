@@ -16,8 +16,11 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.zip.GZIPInputStream;
 
 /**
@@ -38,6 +41,40 @@ final class SimpleDownloader extends Downloader {
     private static final String RELATED_ENDPOINT = "/youtubei/v1/next";
     private static final String RELATED_STUB =
             "{\"contents\":{},\"note\":\"dilewati, data video terkait tidak dipakai\"}";
+
+    /**
+     * Kenyaringan lagu ("loudnessDb") ada di respons player YouTube, tapi
+     * tidak diteruskan NewPipeExtractor. Diambil di sini supaya volume bisa
+     * diratakan tanpa permintaan tambahan. Kunci: videoId.
+     */
+    private static final String PLAYER_ENDPOINT = "/youtubei/v1/player";
+    private static final Pattern LOUDNESS =
+            Pattern.compile("\"loudnessDb\"\\s*:\\s*(-?[0-9]+(?:\\.[0-9]+)?)");
+    private static final Pattern VIDEO_ID =
+            Pattern.compile("\"videoId\"\\s*:\\s*\"([A-Za-z0-9_-]{6,})\"");
+    private static final Map<String, Double> LOUDNESS_DB = Collections.synchronizedMap(
+            new LinkedHashMap<String, Double>(64, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, Double> eldest) {
+                    return size() > 200;
+                }
+            });
+
+    /** Null kalau YouTube tidak memberi angka kenyaringan untuk lagu ini. */
+    static Double loudness(String videoId) {
+        return LOUDNESS_DB.get(videoId);
+    }
+
+    private static void rememberLoudness(byte[] request, String body) {
+        if (request == null || body == null) return;
+        final Matcher id = VIDEO_ID.matcher(new String(request, StandardCharsets.UTF_8));
+        final Matcher db = LOUDNESS.matcher(body);
+        if (!id.find() || !db.find()) return;
+        try {
+            LOUDNESS_DB.put(id.group(1), Double.parseDouble(db.group(1)));
+        } catch (NumberFormatException ignored) {
+        }
+    }
 
     @Override
     public Response execute(@NonNull Request request) throws IOException, ReCaptchaException {
@@ -83,6 +120,7 @@ final class SimpleDownloader extends Downloader {
                 }
                 body = readAll(in);
             }
+            if (url.contains(PLAYER_ENDPOINT) && code < 400) rememberLoudness(data, body);
 
             final Map<String, List<String>> headers = new HashMap<>();
             for (Map.Entry<String, List<String>> e : conn.getHeaderFields().entrySet()) {

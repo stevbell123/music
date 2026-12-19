@@ -23,8 +23,10 @@ class MiniPlayer extends StatelessWidget {
         final bg = Color.alphaBlend(
             controller.dominantColor.withValues(alpha: 0.45), const Color(0xFF181818));
 
-        return GestureDetector(
+        return _SwipeToSkip(
           onTap: onTap,
+          onNext: () => guarded(context, controller.skipNext),
+          onPrevious: () => guarded(context, controller.previousTrack),
           child: Container(
             margin: const EdgeInsets.fromLTRB(8, 0, 8, 6),
             decoration: BoxDecoration(
@@ -113,6 +115,59 @@ class MiniPlayer extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/// Usap ke kiri = lagu berikutnya, ke kanan = lagu sebelumnya.
+/// Isi mini player ikut bergeser mengikuti jari.
+class _SwipeToSkip extends StatefulWidget {
+  final Widget child;
+  final VoidCallback onTap;
+  final VoidCallback onNext;
+  final VoidCallback onPrevious;
+  const _SwipeToSkip({
+    required this.child,
+    required this.onTap,
+    required this.onNext,
+    required this.onPrevious,
+  });
+
+  @override
+  State<_SwipeToSkip> createState() => _SwipeToSkipState();
+}
+
+class _SwipeToSkipState extends State<_SwipeToSkip> {
+  double _dx = 0;
+  static const _threshold = 70.0;
+
+  void _end(DragEndDetails details) {
+    final velocity = details.primaryVelocity ?? 0;
+    if (_dx < -_threshold || velocity < -600) {
+      widget.onNext();
+    } else if (_dx > _threshold || velocity > 600) {
+      widget.onPrevious();
+    }
+    setState(() => _dx = 0);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: widget.onTap,
+      onHorizontalDragUpdate: (d) =>
+          setState(() => _dx = (_dx + d.delta.dx).clamp(-120.0, 120.0)),
+      onHorizontalDragEnd: _end,
+      onHorizontalDragCancel: () => setState(() => _dx = 0),
+      child: AnimatedContainer(
+        duration: Duration(milliseconds: _dx == 0 ? 180 : 0),
+        curve: Curves.easeOut,
+        transform: Matrix4.translationValues(_dx, 0, 0),
+        child: Opacity(
+          opacity: (1 - _dx.abs() / 240).clamp(0.5, 1.0),
+          child: widget.child,
+        ),
+      ),
     );
   }
 }
