@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
 
 import '../config/app_config.dart';
+import 'youtube_source.dart';
 
 class UpdateInfo {
   final String version;
@@ -20,8 +21,9 @@ class UpdateInfo {
 }
 
 /// Cek GitHub Releases. Setiap push ke main, GitHub Actions membuat
-/// rilis `v1.0.<nomor build>` berisi APK. Kalau nomor build di rilis
-/// lebih besar dari aplikasi yang terpasang, berarti ada update.
+/// rilis `v1.0.<nomor build>` berisi APK (HP) dan `-windows.zip` (PC).
+/// Kalau nomor build di rilis lebih besar dari aplikasi yang terpasang,
+/// berarti ada update.
 class UpdateService {
   Future<int> currentBuildNumber() async {
     final info = await PackageInfo.fromPlatform();
@@ -49,11 +51,12 @@ class UpdateService {
       if (build <= await currentBuildNumber()) return null;
 
       final assets = (data['assets'] as List?) ?? const [];
-      final apk = assets.cast<Map<String, dynamic>>().firstWhere(
-            (a) => (a['name'] as String? ?? '').endsWith('.apk'),
+      final suffix = YoutubeSource.isWindows ? '-windows.zip' : '.apk';
+      final file = assets.cast<Map<String, dynamic>>().firstWhere(
+            (a) => (a['name'] as String? ?? '').endsWith(suffix),
             orElse: () => const {},
           );
-      final url = apk['browser_download_url'] as String?;
+      final url = file['browser_download_url'] as String?;
       if (url == null) return null;
 
       return UpdateInfo(

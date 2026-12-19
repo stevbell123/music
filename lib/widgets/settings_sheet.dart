@@ -28,6 +28,9 @@ class _SettingsSheetState extends State<SettingsSheet> {
 
   PlayerController get _c => widget.controller;
 
+  /// Versi PC: tanpa equalizer & lewati hening (belum didukung pemutarnya).
+  bool get _pc => YoutubeSource.isWindows;
+
   @override
   void initState() {
     super.initState();
@@ -135,14 +138,15 @@ class _SettingsSheetState extends State<SettingsSheet> {
                 value: _c.radioEnabled,
                 onChanged: _c.setRadio,
               ),
-              _tile(
-                Icons.equalizer_rounded,
-                'Equalizer',
-                _c.equalizer.enabled
-                    ? 'Nyala · ${_c.equalizer.presetName ?? 'Atur sendiri'}'
-                    : 'Mati',
-                () => showEqualizerSheet(context, _c),
-              ),
+              if (!_pc)
+                _tile(
+                  Icons.equalizer_rounded,
+                  'Equalizer',
+                  _c.equalizer.enabled
+                      ? 'Nyala · ${_c.equalizer.presetName ?? 'Atur sendiri'}'
+                      : 'Mati',
+                  () => showEqualizerSheet(context, _c),
+                ),
               _switch(
                 Icons.volume_down_alt,
                 'Ratakan volume',
@@ -150,13 +154,14 @@ class _SettingsSheetState extends State<SettingsSheet> {
                 _c.normalizeVolume,
                 _c.setNormalizeVolume,
               ),
-              _switch(
-                Icons.fast_forward_rounded,
-                'Lewati hening',
-                'Bagian sunyi di awal, akhir, atau tengah lagu dilompati',
-                _c.skipSilence,
-                _c.setSkipSilence,
-              ),
+              if (!_pc)
+                _switch(
+                  Icons.fast_forward_rounded,
+                  'Lewati hening',
+                  'Bagian sunyi di awal, akhir, atau tengah lagu dilompati',
+                  _c.skipSilence,
+                  _c.setSkipSilence,
+                ),
               if (_c.offline.available) ...[
                 const Divider(color: Colors.white12),
                 _smartSection(),
@@ -176,7 +181,8 @@ class _SettingsSheetState extends State<SettingsSheet> {
                 _c.autoBackup,
                 _c.setAutoBackup,
               ),
-              _tile(Icons.download_for_offline_rounded, 'Cadangkan sekarang ke Download',
+              _tile(Icons.download_for_offline_rounded,
+                  'Cadangkan sekarang ke ${_pc ? 'Dokumen' : 'Download'}',
                   'File tetap ada walau aplikasi di-uninstall', _backupNow),
               const Divider(color: Colors.white12),
               ListTile(
@@ -241,7 +247,8 @@ class _SettingsSheetState extends State<SettingsSheet> {
     final last = at == null
         ? 'belum pernah'
         : '${at.day}/${at.month}/${at.year}';
-    return 'Tiap minggu ke folder Download/ArchiveMusic · terakhir: $last';
+    final folder = _pc ? r'Dokumen\ArchiveMusic' : 'Download/ArchiveMusic';
+    return 'Tiap minggu ke folder $folder · terakhir: $last';
   }
 
   Future<void> _backupNow() async {
@@ -290,9 +297,9 @@ class _SettingsSheetState extends State<SettingsSheet> {
           title: const Text('Unduh pintar', style: TextStyle(color: Colors.white)),
           subtitle: Text(
               on
-                  ? 'Favorit dan 50 lagu tersering diunduh otomatis lewat Wi-Fi. '
+                  ? 'Favorit dan 50 lagu tersering diunduh otomatis${_pc ? '' : ' lewat Wi-Fi'}. '
                       'Sekarang ${offline.smartCount} lagu · ${formatBytes(offline.smartBytes)}.'
-                  : 'Favorit dan 50 lagu tersering diunduh otomatis lewat Wi-Fi, '
+                  : 'Favorit dan 50 lagu tersering diunduh otomatis${_pc ? '' : ' lewat Wi-Fi'}, '
                       'jadi tetap bisa diputar tanpa internet.',
               style: const TextStyle(color: Colors.white54, fontSize: 12)),
         ),

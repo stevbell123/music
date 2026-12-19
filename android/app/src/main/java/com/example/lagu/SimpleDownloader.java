@@ -1,7 +1,5 @@
 package com.example.lagu;
 
-import androidx.annotation.NonNull;
-
 import org.schabi.newpipe.extractor.downloader.Downloader;
 import org.schabi.newpipe.extractor.downloader.Request;
 import org.schabi.newpipe.extractor.downloader.Response;
@@ -25,7 +23,8 @@ import java.util.zip.GZIPInputStream;
 
 /**
  * Downloader HTTP minimal untuk NewPipeExtractor, memakai HttpURLConnection
- * bawaan Android sehingga tidak perlu library tambahan.
+ * bawaan Java sehingga tidak perlu library tambahan. Tanpa kode Android,
+ * jadi dipakai juga oleh mesin versi PC (desktop_engine).
  */
 final class SimpleDownloader extends Downloader {
     private static final String USER_AGENT =
@@ -77,7 +76,7 @@ final class SimpleDownloader extends Downloader {
     }
 
     @Override
-    public Response execute(@NonNull Request request) throws IOException, ReCaptchaException {
+    public Response execute(Request request) throws IOException, ReCaptchaException {
         final String url = request.url();
         if (url.contains(RELATED_ENDPOINT) && !isMixRequest(request.dataToSend())) {
             return new Response(200, "OK",

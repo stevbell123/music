@@ -12,10 +12,18 @@ Aplikasi streaming musik Flutter mirip Spotify tanpa iklan. Tujuan: **proyek por
 - Lisensi repo GPL-3.0 (mengikuti NewPipeExtractor).
 
 ## Keputusan yang sudah disepakati
-- Proyek portofolio, Android saja, tidak dirilis ke Play Store. Tanpa server dan tanpa API key.
+- Proyek portofolio, Android + Windows (PC, satu kode), tidak dirilis ke Play Store. Tanpa server dan tanpa API key.
 - Kalau YouTube berubah: naikkan versi NewPipeExtractor, push ke main, APK baru otomatis.
 - Kualitas audio: Otomatis (default; Wi-Fi = Tinggi, jaringan berbayar = Seimbang, dicek lewat `isMetered` di bridge), Tinggi (bitrate tertinggi), Seimbang (paling dekat 70 kbps, utamakan Opus), Hemat (terendah). Disimpan di SharedPreferences.
 - Identitas visual: logo 5 batang equalizer (tengah putih, lainnya cyan #00E5FF) di atas garis "rak arsip", latar #0A0A0A. Vektor di `res/drawable/ic_logo_bars.xml`, dipakai untuk adaptive icon, splash native (Android 12+ di values-v31), dan intro animasi Flutter (`lib/screens/splash_screen.dart`). Tagline: "Dengar tanpa jeda."
+
+## Versi PC (branch `feat/versi-pc`)
+- Satu kode Flutter untuk HP & Windows. `YoutubeSource.isWindows` memilih jalur: HP lewat MethodChannel ke `YoutubeBridge`, PC lewat `DesktopEngine` (`lib/services/desktop_engine.dart`) yang menjalankan `desktop_engine/` (Java, `Engine.java`, JSON satu baris per perintah lewat stdin/stdout, berhenti saat stdin ditutup).
+- Logika NewPipe ada di `NewPipeCore.java` (Java murni, di folder Android) dan dipakai bersama; `SimpleDownloader` juga tanpa kode Android. `desktop_engine/build.gradle.kts` mengambil kedua file itu dari folder Android. Naikkan versi NewPipeExtractor di **dua** tempat: `android/app/build.gradle.kts` dan `desktop_engine/build.gradle.kts`.
+- RAM: mesin dijalankan saat perlu (dipanaskan saat aplikasi dibuka), dimatikan setelah 3 menit tidak dipakai; setelan JVM ketat di `DesktopEngine.jvmFlags` (diukur ±70 MB). Jangan pakai youtube_explode_dart (sudah tidak bisa).
+- Pemutar PC: `just_audio_media_kit` + `media_kit_libs_windows_audio` (buffer 4 MB). `audio_service` hanya di Android. Di PC tidak ada equalizer, lewati hening, widget, pintasan, `isMetered` (selalu false). Folder: %APPDATA%\ArchiveMusic, %LOCALAPPDATA%\ArchiveMusic; cadangan ke Dokumen\ArchiveMusic.
+- CI: job `windows` (windows-latest) membuat mesin (`gradle installDist`), runtime Java mini (`jdeps` + `jlink`), tes ping & ukur RAM mesin, `flutter build windows`, lalu ZIP `ArchiveMusic-1.0.N-windows.zip` (folder `engine` di sebelah exe). Job `release` mengumpulkan APK + ZIP; tetap jalan walau Windows gagal. `UpdateService` memilih `.apk` atau `-windows.zip`.
+- Tidak ada Visual Studio di PC pemilik (penyimpanan terbatas): build Windows hanya lewat GitHub Actions. Tes mesin lokal: `test/desktop_engine_live_test.dart` dengan `ARCHIVEMUSIC_LIVE_JAVA` & `ARCHIVEMUSIC_LIVE_CP`.
 
 ## Status
 - Langkah 1 (refactor) dan langkah 2 (sumber NewPipe + halaman hasil pencarian) sudah dikerjakan di branch `refactor/struktur-dan-bugfix` (PR #1).

@@ -3,6 +3,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../core/theme/app_theme.dart';
 import '../services/update_service.dart';
+import '../services/youtube_source.dart';
 
 Future<void> showUpdateDialog(BuildContext context, UpdateInfo update) {
   return showDialog(
@@ -13,9 +14,12 @@ Future<void> showUpdateDialog(BuildContext context, UpdateInfo update) {
           style: const TextStyle(color: Colors.white)),
       content: SingleChildScrollView(
         child: Text(
-          update.notes.isEmpty
-              ? 'Versi baru ArchiveMusic sudah tersedia.'
-              : update.notes,
+          [
+            update.notes.isEmpty ? 'Versi baru ArchiveMusic sudah tersedia.' : update.notes,
+            // Versi PC belum bisa memasang sendiri.
+            if (YoutubeSource.isWindows)
+              'Cara pasang: tutup ArchiveMusic, ekstrak file .zip, lalu timpa folder lama.',
+          ].join('\n\n'),
           style: const TextStyle(color: Colors.white70),
         ),
       ),
@@ -30,7 +34,7 @@ Future<void> showUpdateDialog(BuildContext context, UpdateInfo update) {
             launchUrl(Uri.parse(update.downloadUrl),
                 mode: LaunchMode.externalApplication);
           },
-          child: Text('Download APK',
+          child: Text(YoutubeSource.isWindows ? 'Download untuk PC' : 'Download APK',
               style: TextStyle(color: context.accent)),
         ),
       ],
